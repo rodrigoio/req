@@ -261,9 +261,59 @@ test_list() {
     assert_eq "" "$(req_list_dir "$TMP/blank")" "empty directory"
 }
 
+# host_check <json> - the problems of a request with this content (empty when it is valid), as a request file
+# named a.get.json.
+host_check() {
+    local f=$TMP/host/a.get.json
+    mkdir -p "$TMP/host"
+    printf '%s\n' "$1" >"$f"
+    req_request_check "$f" 2>&1 | sed "s#^req: error: $f: ##"
+}
+
+# shellcheck disable=SC2016  # the placeholders in the single quotes are literal text, not expansions
+test_address_fields() {
+    echo "store: host and uri"
+    local out
+    out=$(host_check '{"name":"a","method":"GET","host":"https://api.example.com","uri":"/users"}')
+    assert_eq "" "$out" "a request with a host and a uri is valid"
+    assert_eq "" "$(host_check '{"name":"a","method":"GET","host":"${host}","uri":"${path}"}')" "a placeholder is fine in both fields"
+    assert_eq "" "$(host_check '{"name":"a","method":"GET","host":"https://a.b/v1/","uri":"/users?active=1"}')" "a base path in the host and a query in the uri"
+    assert_eq "" "$(host_check '{"name":"a","method":"GET","url":"http://x"}')" "a request with the url alone is still valid"
+
+    assert_contains 'field "url" cannot be used with "host" and "uri"' \
+        "$(host_check '{"name":"a","method":"GET","url":"http://x","host":"http://x","uri":"/a"}')" "url together with host and uri"
+    assert_eq 'field "uri" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"http://x"}')" "a host without a uri"
+    assert_eq 'field "host" is required (string)' "$(host_check '{"name":"a","method":"GET","uri":"/a"}')" "a uri without a host"
+    assert_eq 'field "host" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"","uri":"/a"}')" "an empty host"
+    assert_eq 'field "uri" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"http://x","uri":""}')" "an empty uri"
+    assert_eq 'field "host" is required (string)' "$(host_check '{"name":"a","method":"GET","host":7,"uri":"/a"}')" "a host that is not a string"
+    assert_eq 'field "uri" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"http://x","uri":["/a"]}')" "a uri that is not a string"
+    out=$(host_check '{"name":"a","method":"GET","host":"http://x","uri":"users"}')
+    assert_contains 'field "uri" must start with "/"' "$out" "a uri without the leading slash"
+    assert_contains 'such as /users' "$out" "and the message gives an example"
+}
+
+test_address_fields_read() {
+    echo "store: reading host and uri"
+    local f=$TMP/read
+    mkdir -p "$f"
+    printf '{"name":"a","method":"GET","host":"http://x/","uri":"/p"}\n' >"$f/a.get.json"
+    req_request_fields "$f/a.get.json"
+    assert_eq "http://x/" "$REQ_F_HOST" "the host is read"
+    assert_eq "/p" "$REQ_F_URI" "the uri is read"
+    assert_eq "http://x/p" "$REQ_F_ADDR" "the address is the two joined, one slash at the junction"
+    assert_eq "" "$REQ_F_URL" "and there is no url"
+    printf '{"name":"b","method":"GET","url":"http://y/q"}\n' >"$f/b.get.json"
+    req_request_fields "$f/b.get.json"
+    assert_eq "http://y/q" "$REQ_F_ADDR" "the address of a request with a url is the url"
+    assert_eq "" "$REQ_F_HOST$REQ_F_URI" "with no host and no uri, and a fields call forgets the earlier one"
+}
+
 test_names
 test_write_read
 test_invalid_manual
+test_address_fields
+test_address_fields_read
 test_project
 test_init
 test_list

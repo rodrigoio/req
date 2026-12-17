@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Write the address of a request as two fields, `host` (such as `https://api.example.com`) and `uri` (the path, such
+  as `/users`), instead of the single `url`. `req` sends them joined, with one `/` between them when both have it,
+  and then adds the `query`; `${key}` is replaced in both. A request has the `url` or the `host` and the `uri`, never
+  both, and the `uri` must start with `/`.
+
 ## [0.6.1] - 2026-11-23
 
 ### Added

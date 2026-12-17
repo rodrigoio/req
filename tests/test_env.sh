@@ -234,6 +234,21 @@ test_subst_json() {
     assert_contains "c: set the variable DEV_C, or add c=... to $REQ_CONFIG_DIR/projects/$ID/env/dev/vars" "$err" "with how to define it"
 }
 
+test_subst_address() {
+    echo "env: substituting in the host and the uri"
+    local j err
+    envfile dev $'base=https://api.example.com\nid=42'
+    req_vars_load dev $ID
+    j='{"name":"${base}","method":"GET","host":"${base}","uri":"/users/${id}","query":{"q":"${id}"}}'
+    req_subst_json "$j" dev $ID; assert_eq "0" "$?" "a request with a placeholder in the host and in the uri is substituted"
+    assert_eq "https://api.example.com" "$(jq -r .host <<<"$REQ_SUBST_OUT")" "in the host"
+    assert_eq "/users/42" "$(jq -r .uri <<<"$REQ_SUBST_OUT")" "in the uri"
+    assert_eq "42" "$(jq -r .query.q <<<"$REQ_SUBST_OUT")" "and still in the query"
+    assert_eq '${base}' "$(jq -r .name <<<"$REQ_SUBST_OUT")" "the name is left alone"
+    err=$(req_subst_json '{"host":"${nohost}","uri":"/x/${nouri}"}' dev $ID 2>&1 >/dev/null); assert_eq "1" "$?" "a missing key in the host or the uri fails"
+    assert_contains 'no value for nohost, nouri in environment "dev"' "$err" "naming both"
+}
+
 test_env_list() {
     echo "env: the environments of a project"
     mkdir -p "$REQ_CONFIG_DIR/projects/lister/env"
@@ -435,6 +450,7 @@ test_legacy_files
 test_resolve
 test_subst
 test_subst_json
+test_subst_address
 test_env_list
 test_env_create
 test_vars_create
