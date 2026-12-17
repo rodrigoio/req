@@ -565,7 +565,35 @@ test_remove_dir() {
     assert_contains "workspace not found" "$OUT" "with a message"
 }
 
+# split_is <url> <host> <uri> <message> - req_split_address on <url> gives that host and that uri.
+split_is() {
+    req_split_address "$1"
+    assert_eq "$2|$3" "$REQ_ADDR_HOST|$REQ_ADDR_URI" "$4"
+}
+
+# shellcheck disable=SC2016  # a ${key} in single quotes is the text a user types, not an expansion
+test_split_address() {
+    echo "wizard: splitting an address into host and uri"
+    split_is "http://x/users" "http://x" "/users" "the host is the scheme and the authority"
+    split_is "https://api.example.com/v1/users/7" "https://api.example.com" "/v1/users/7" "the path keeps every segment"
+    split_is "http://x" "http://x" "/" "with no path the uri is /"
+    split_is "http://x/" "http://x" "/" "a lone slash is the uri"
+    split_is "http://127.0.0.1:8080/a/b" "http://127.0.0.1:8080" "/a/b" "a port stays in the host"
+    split_is "http://user:pw@x/a" "http://user:pw@x" "/a" "so does user information"
+    split_is "http://x/a?b=1&c=2" "http://x" "/a?b=1&c=2" "a query stays in the uri"
+    split_is "http://x?b=1" "http://x" "/?b=1" "a query with no path gets a slash"
+    split_is "http://x#top" "http://x" "/#top" "so does a fragment"
+    split_is "http://x/a?u=http://y/b" "http://x" "/a?u=http://y/b" "a :// later in the uri is not the scheme"
+    split_is "localhost:8080/ping" "localhost:8080" "/ping" "with no scheme the host is up to the first slash"
+    split_is 'http://${host}/users' 'http://${host}' "/users" "a placeholder in the host"
+    split_is '${base}/users/${id}' '${base}' "/users/\${id}" "a host kept in a variable, with a placeholder in the uri"
+    split_is '${base}' '${base}' "/" "a host that is only a variable"
+    split_is "/users" "" "/users" "with nothing before the path the host is empty (the writer refuses it)"
+    split_is "" "" "/" "an empty text gives an empty host and /"
+}
+
 test_ask_name
+test_split_address
 test_pairs_and_presets
 test_new
 test_edit

@@ -47,6 +47,22 @@ req_ask_url() {
     done
 }
 
+# shellcheck disable=SC2034  # REQ_ADDR_HOST and REQ_ADDR_URI are read by the callers
+# req_split_address <url> - splits an address typed as one text into REQ_ADDR_HOST and REQ_ADDR_URI (no subshell).
+# The host is what comes before the path: the scheme, if there is "://", and the authority up to the first "/",
+# "?" or "#"; the uri is the rest, with a "/" put before it when it starts with "?" or "#", and "/" alone when
+# there is nothing after the host. A ${key} placeholder has no "/" in it, so a host kept in a variable splits too.
+req_split_address() {
+    local url=$1 head="" rest=$1 auth
+    if [[ $url == *"://"* ]]; then head=${url%%://*}://; rest=${url#*://}; fi
+    auth=${rest%%[/?#]*}
+    REQ_ADDR_HOST=$head$auth
+    REQ_ADDR_URI=${rest#"$auth"}
+    [[ -n $REQ_ADDR_URI ]] || REQ_ADDR_URI=/
+    [[ $REQ_ADDR_URI == /* ]] || REQ_ADDR_URI=/$REQ_ADDR_URI
+    return 0
+}
+
 req_preset_headers() {
     local ct
     case $1 in
