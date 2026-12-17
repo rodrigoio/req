@@ -209,48 +209,72 @@ test_edit() {
     assert_eq "1" "$STATUS" "q cancels"
     assert_eq "$before" "$(<"$f")" "cancelling leaves the file untouched"
     assert_contains "1) name         base" "$OUT" "shows the fields"
-    assert_contains "5) headers      1 entry" "$OUT" "shows entry counts"
+    assert_contains "3) host         http://x" "$OUT" "the host is a field of its own"
+    assert_contains "4) uri          /" "$OUT" "and so is the uri"
+    assert_contains "6) headers      1 entry" "$OUT" "shows entry counts"
+    assert_contains "Field to edit (1-9), s to save, q to cancel" "$OUT" "the prompt says how many fields there are"
 
-    IN=$'9\nq\n'; run req_wizard_edit "$f"
-    assert_contains "choose 1-8, s or q" "$OUT" "an invalid choice is explained"
+    IN=$'10\nq\n'; run req_wizard_edit "$f"
+    assert_contains "choose 1-9, s or q" "$OUT" "an invalid choice is explained"
 
     local o=$TMP/oldurl
     mkdir -p "$o"
     printf '{"name":"old","method":"GET","url":"https://z.example.com/a/b?c=1","description":"d"}\n' >"$o/old.get.json"
     IN=$'s\n'; run req_wizard_edit "$o/old.get.json"
     assert_eq "0" "$STATUS" "saving a request that still has the url"
-    assert_contains "3) url          https://z.example.com/a/b?c=1" "$OUT" "the menu shows its address"
+    assert_contains "3) host         https://z.example.com" "$OUT" "the menu shows its host"
+    assert_contains "4) uri          /a/b?c=1" "$OUT" "and its uri"
     assert_eq "https://z.example.com" "$(req_request_get "$o/old.get.json" host)" "writes the host"
     assert_eq "/a/b?c=1" "$(req_request_get "$o/old.get.json" uri)" "and the uri"
     assert_eq "" "$(req_request_get "$o/old.get.json" url)" "and drops the url"
     assert_eq "d" "$(req_request_get "$o/old.get.json" description)" "the rest is kept"
 
-    IN=$'1\nnew-name\n2\nput\n3\nhttp://y\n4\nhello\n5\nX-B=2\n-A\n\n6\nq=1\n\n7\nk=v\n\ns\n'; run req_wizard_edit "$f"
+    IN=$'1\nnew-name\n2\nput\n3\nhttp://y\n4\n/z\n5\nhello\n6\nX-B=2\n-A\n\n7\nq=1\n\n8\nk=v\n\ns\n'; run req_wizard_edit "$f"
     assert_eq "0" "$STATUS" "edits and saves"
     n=$D/new-name.put.json
     [[ -f $n && ! -e $f ]]; assert_eq "0" "$?" "renaming moves the file"
     assert_eq "$n" "$REQ_LAST_FILE" "REQ_LAST_FILE points to the new file"
     assert_eq "new-name" "$(req_request_get "$n" name)" "name"
     assert_eq "PUT" "$(req_request_get "$n" method)" "method"
-    assert_eq "http://y" "$(req_request_get "$n" host)" "the address typed is split: the host"
-    assert_eq "/" "$(req_request_get "$n" uri)" "and the uri, / when there is no path"
+    assert_eq "http://y" "$(req_request_get "$n" host)" "the host"
+    assert_eq "/z" "$(req_request_get "$n" uri)" "and the uri, each edited on its own"
+    assert_eq "http://y" "$REQ_LAST_HOST" "the host of the saved request is the next default of :n"
     assert_eq "hello" "$(req_request_get "$n" description)" "description"
     assert_eq '{"X-B":"2"}' "$(req_request_get "$n" headers)" "headers"
     assert_eq '{"q":"1"}' "$(req_request_get "$n" query)" "query"
     assert_eq '{"k":"v"}' "$(req_request_get "$n" parameters)" "parameters"
     assert_eq "0" "$(req_request_check "$n" 2>/dev/null; echo $?)" "the edited file is valid"
 
-    # Field 5 takes key=value like fields 6 and 7, and keeps the headers it is not told to change.
-    IN=$'5\nX-Token=Bearer ${token}\n\ns\n'; run req_wizard_edit "$n"
+    # Field 6 takes key=value like fields 7 and 8, and keeps the headers it is not told to change.
+    IN=$'6\nX-Token=Bearer ${token}\n\ns\n'; run req_wizard_edit "$n"
     assert_eq "0" "$STATUS" "editing the headers with a placeholder saves"
     # shellcheck disable=SC2016  # a placeholder is literal text here
     assert_eq '{"X-B":"2","X-Token":"Bearer ${token}"}' "$(req_request_get "$n" headers)" "the new header joins the old one"
-    IN=$'5\nX-C: 3\n\nq\n'; run req_wizard_edit "$n"
+    IN=$'6\nX-C: 3\n\nq\n'; run req_wizard_edit "$n"
     assert_contains "expected key=value" "$OUT" "a key: value line is refused when editing too"
     assert_eq "2" "$(req_request_get "$n" headers | jq length)" "and the headers stay as they were"
 
-    IN=$'4\n-\ns\n'; run req_wizard_edit "$n"
+    IN=$'5\n-\ns\n'; run req_wizard_edit "$n"
     assert_eq "" "$(req_request_get "$n" description)" "- clears the description"
+
+    # the host and the uri are edited apart: each keeps the other, and Enter keeps the one that is asked
+    REQ_LAST_HOST=""
+    IN=$'3\nhttps://other.example.com/v2\ns\n'; run req_wizard_edit "$n"
+    assert_eq "https://other.example.com/v2|/z" "$(req_request_get "$n" host)|$(req_request_get "$n" uri)" "the host changed alone leaves the uri"
+    assert_contains "[http://y]" "$OUT" "the prompt offers the current host"
+    assert_eq "https://other.example.com/v2" "$REQ_LAST_HOST" "and saving sets the last host"
+    IN=$'4\n/orders/9?x=1\ns\n'; run req_wizard_edit "$n"
+    assert_eq "https://other.example.com/v2|/orders/9?x=1" "$(req_request_get "$n" host)|$(req_request_get "$n" uri)" "the uri changed alone leaves the host"
+    assert_contains "[/z]" "$OUT" "the prompt offers the current uri"
+    IN=$'3\n\n4\n\ns\n'; run req_wizard_edit "$n"
+    assert_eq "https://other.example.com/v2|/orders/9?x=1" "$(req_request_get "$n" host)|$(req_request_get "$n" uri)" "Enter keeps both"
+    IN=$'4\nnoslash\n/fixed\ns\n'; run req_wizard_edit "$n"
+    assert_contains 'the uri must start with "/"' "$OUT" "a uri without the slash is asked again in the editor too"
+    assert_eq "/fixed" "$(req_request_get "$n" uri)" "and the corrected one is saved"
+    REQ_LAST_HOST=""
+    IN=$'3\nhttp://not-saved\nq\n'; run req_wizard_edit "$n"
+    assert_eq "" "$REQ_LAST_HOST" "cancelling the edit does not change the last host"
+    assert_eq "https://other.example.com/v2" "$(req_request_get "$n" host)" "nor the file"
 
     req_request_write "$D" taken PUT http://z / >/dev/null
     IN=$'1\ntaken\ns\nq\n'; run req_wizard_edit "$n"
@@ -279,39 +303,39 @@ test_raw_data() {
     assert_eq "" "$(req_raw_text '')" "nothing when there is no value"
 
     IN=$'q\n'; run req_wizard_edit "$f"
-    assert_contains "8) raw data     JSON object, 1 keys" "$OUT" "the menu summarizes raw_data"
+    assert_contains "9) raw data     JSON object, 1 keys" "$OUT" "the menu summarizes raw_data"
 
     # With an editor: a script that replaces the text, as a user would.
     # shellcheck disable=SC2016  # the editor script is run by sh, not expanded here
     fake_editor "$bin/json-ed" 'printf "{\"user\": \"ann\", \"tags\": [1, 2]}\n" >"$1"'
     VISUAL=$bin/json-ed; export VISUAL
-    IN=$'8\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\ns\n'; run req_wizard_edit "$f"
     assert_eq '{"user":"ann","tags":[1,2]}' "$(jq -c .raw_data "$f")" "valid JSON is stored as native JSON"
 
     # shellcheck disable=SC2016
     fake_editor "$bin/text-ed" 'printf "plain text\nsecond line\n" >"$1"'
     VISUAL=$bin/text-ed
-    IN=$'8\n2\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n2\ns\n'; run req_wizard_edit "$f"
     assert_contains "Not a JSON object or list" "$OUT" "text that is not JSON is questioned"
     assert_eq $'plain text\nsecond line' "$(jq -r .raw_data "$f")" "2 keeps it as a string"
     assert_eq "string" "$(jq -r '.raw_data | type' "$f")" "stored as a string"
     assert_contains "text, 22 chars" "$(IN=$'q\n'; run req_wizard_edit "$f"; printf '%s' "$OUT")" "the menu summarizes text"
 
-    IN=$'8\n3\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n3\ns\n'; run req_wizard_edit "$f"
     assert_eq $'plain text\nsecond line' "$(jq -r .raw_data "$f")" "3 discards the edit"
 
     # 1 edits again: the second round sees the first round's text.
     # shellcheck disable=SC2016
     fake_editor "$bin/two-step" 'if [ -e "$0.done" ]; then printf "}" >>"$1"; else printf "{\"fixed\": true" >"$1"; : >"$0.done"; fi'
     VISUAL=$bin/two-step
-    IN=$'8\n1\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n1\ns\n'; run req_wizard_edit "$f"
     assert_eq '{"fixed":true}' "$(jq -c .raw_data "$f")" "1 opens the editor again on the same text"
 
     # An emptied text clears the field.
     # shellcheck disable=SC2016
     fake_editor "$bin/empty-ed" ': >"$1"'
     VISUAL=$bin/empty-ed
-    IN=$'8\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\ns\n'; run req_wizard_edit "$f"
     assert_eq "null" "$(jq -c '.raw_data' "$f")" "an empty text removes raw_data"
 
     # A non-JSON Content-Type does not question free text.
@@ -319,7 +343,7 @@ test_raw_data() {
     # shellcheck disable=SC2016
     fake_editor "$bin/html-ed" 'printf "<p>hi</p>\n" >"$1"'
     VISUAL=$bin/html-ed
-    IN=$'8\ns\n'; run req_wizard_edit "$D/page.post.json"
+    IN=$'9\ns\n'; run req_wizard_edit "$D/page.post.json"
     [[ $OUT != *"Not a JSON"* ]]; assert_eq "0" "$?" "no question with a text Content-Type"
     assert_eq "<p>hi</p>" "$(jq -r .raw_data "$D/page.post.json")" "and the text is stored"
 
@@ -327,7 +351,7 @@ test_raw_data() {
     # shellcheck disable=SC2016
     fake_editor "$bin/failer" 'echo oops >"$1"; exit 1'
     VISUAL=$bin/failer
-    IN=$'8\ns\n'; run req_wizard_edit "$D/page.post.json"
+    IN=$'9\ns\n'; run req_wizard_edit "$D/page.post.json"
     assert_contains "the editor failed" "$OUT" "an editor failure is reported"
     assert_eq "<p>hi</p>" "$(jq -r .raw_data "$D/page.post.json")" "and raw_data is unchanged"
 
@@ -335,13 +359,13 @@ test_raw_data() {
     unset VISUAL; EDITOR=''; export EDITOR
     # shellcheck disable=SC2317  # called by req_ask_raw_data
     req_editor() { return 1; }
-    IN=$'8\n{"x": [1,2]}\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n{"x": [1,2]}\ns\n'; run req_wizard_edit "$f"
     assert_eq '{"x":[1,2]}' "$(jq -c .raw_data "$f")" "without an editor the JSON is typed on one line"
-    IN=$'8\n-\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n-\ns\n'; run req_wizard_edit "$f"
     assert_eq "null" "$(jq -c .raw_data "$f")" "- clears raw_data"
-    IN=$'8\nhello\n2\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\nhello\n2\ns\n'; run req_wizard_edit "$f"
     assert_eq "hello" "$(jq -r .raw_data "$f")" "free text typed on the line is kept as text"
-    IN=$'8\n\ns\n'; run req_wizard_edit "$f"
+    IN=$'9\n\ns\n'; run req_wizard_edit "$f"
     assert_eq "hello" "$(jq -r .raw_data "$f")" "Enter keeps the default (the current text)"
     unset -f req_editor
     source "$ROOT/lib/core.sh"
@@ -361,6 +385,8 @@ test_duplicate() {
     assert_eq '{"a":"1"}' "$(req_request_get "$c" parameters)" "the copy keeps the fields"
     assert_eq "POST" "$(req_request_get "$c" method)" "the copy keeps the method"
     assert_contains "Editing copy-one.post.json" "$OUT" "starts the edit menu on the copy"
+    assert_eq "$(req_request_get "$f" host)|$(req_request_get "$f" uri)" "$(req_request_get "$c" host)|$(req_request_get "$c" uri)" "the copy has the host and the uri of the original"
+    assert_contains "3) host         $(req_request_get "$f" host)" "$OUT" "and the edit menu on it shows them"
 
     IN=$'\nq\n'; run req_wizard_duplicate "$f"
     [[ -f $D/orig-copy.post.json ]]; assert_eq "0" "$?" "Enter accepts <name>-copy"
@@ -488,6 +514,7 @@ test_copy_request() {
     assert_eq "$D/orig-copy.post.json" "$REQ_LAST_FILE" "REQ_LAST_FILE is the copy"
     assert_eq "orig-copy" "$(req_request_get "$D/orig-copy.post.json" name)" "the copy has the new name"
     assert_eq "$(jq -c 'del(.name)' "$D/orig.post.json")" "$(jq -c 'del(.name)' "$D/orig-copy.post.json")" "and every other field is the same"
+    assert_eq "http://x|/o" "$(req_request_get "$D/orig-copy.post.json" host)|$(req_request_get "$D/orig-copy.post.json" uri)" "the host and the uri of the original are carried"
     assert_contains "Created" "$OUT" "the result is reported"
     [[ $OUT != *"Editing"* ]]; assert_eq "0" "$?" "no edit menu follows"
 

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** edit the `host` and the `uri` as two fields of the `:e` menu (3 and 4). The fields after them moved by
+  two: description is 5, headers 6, query 7, parameters 8 and raw data 9, so the prompt is now `(1-9)`. Anything that
+  types the old numbers (a script, a habit) must use the new ones.
 - Ask the `Host` and the `URI` apart in `:n`, in place of one `URL`: the host offers the last one used in the session,
   so it is typed once and only the URI changes from one request to the next. Both are required, and the URI must
   start with `/` or a `${key}`.
