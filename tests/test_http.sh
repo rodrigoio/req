@@ -607,6 +607,7 @@ test_address() {
     assert_eq "http://x/a" "$(req_build_url '{"host":"http://x","uri":"/a"}')" "the address is the host and the uri"
     assert_eq "http://x/a" "$(req_build_url '{"host":"http://x/","uri":"/a"}')" "one slash at the junction when both have it"
     assert_eq "http://x//a" "$(req_build_url '{"host":"http://x//","uri":"/a"}')" "only one is dropped, the rest is the user's"
+    assert_eq "http:///a" "$(req_build_url '{"host":"http://","uri":"/a"}')" "the slashes of a scheme are not the host's: a host with only the scheme is not healed into one"
     assert_eq "http://x/v1/a" "$(req_build_url '{"host":"http://x/v1","uri":"/a"}')" "a base path in the host"
     assert_eq "http://x:8080/a/b" "$(req_build_url '{"host":"http://x:8080","uri":"/a/b"}')" "a port in the host"
     assert_eq 'http://x${p}' "$(req_build_url '{"host":"http://x","uri":"${p}"}')" "a placeholder uri is joined as it is (it is resolved before the request is built)"

@@ -250,7 +250,8 @@ test_detail_screen() {
     local out; screen detail; out=$OUT
     assert_eq "1" "$REQ_DETAIL_VALID" "valid request"
     assert_contains "GET    list-users" "$out" "method and name"
-    assert_contains "url  http://x/users" "$out" "the address: host and uri joined"
+    assert_contains "host http://x" "$out" "the host"
+    assert_contains "uri  /users" "$out" "and the uri, on a line of its own"
     assert_contains "desc lists everyone" "$out" "description"
     assert_contains "Accept: application/json" "$out" "headers"
     assert_contains "page=1" "$out" "query"
@@ -340,19 +341,34 @@ test_detail_invalid() {
     req_nav_handle esc; assert_eq "list" "$REQ_VIEW" "Esc goes back"
 }
 
-test_detail_address_joined() {
+test_detail_address() {
     echo "nav: the address in the details"
     make_project
-    local out
-    req_request_write "$PROJ/api" joined GET http://x:8080/ /a/b '{"query":{"q":"1"}}' >/dev/null
+    local out i
+    req_request_write "$PROJ/api" two GET http://x:8080/ /a/b '{"query":{"q":"1"}}' >/dev/null
     req_nav_init "$PROJ/.req"
-    REQ_DETAIL_FILE=$PROJ/api/joined.get.json
+    REQ_DETAIL_FILE=$PROJ/api/two.get.json
     COLUMNS=80 screen detail; out=$OUT
-    assert_contains "url  http://x:8080/a/b" "$out" "host and uri are joined with one slash"
+    assert_contains "host http://x:8080/" "$out" "the host is shown as written"
+    assert_contains "uri  /a/b" "$out" "and the uri as written, not joined"
+    [[ $out != *"url  "* ]]; assert_eq "0" "$?" "with no url line"
+    for i in "${!REQ_SCREEN_LINES[@]}"; do
+        [[ ${REQ_SCREEN_LINES[i]} == *"host "* ]] && break
+    done
+    assert_contains "uri " "${REQ_SCREEN_LINES[i+1]}" "the uri is on the line after the host"
+
     printf '{"name":"old","method":"GET","url":"http://y/z"}\n' >"$PROJ/api/old.get.json"
     REQ_DETAIL_FILE=$PROJ/api/old.get.json
     COLUMNS=80 screen detail; out=$OUT
-    assert_contains "url  http://y/z" "$out" "a request that still has the url shows it"
+    assert_contains "url  http://y/z" "$out" "a request that still has the url shows the url line"
+    [[ $out != *"host "* ]]; assert_eq "0" "$?" "and no host line"
+
+    req_request_write "$PROJ/api" long GET "http://host-with-a-very-long-name.example.com" "/a/path/that/goes/on/and/on/and/on/for/a/while" >/dev/null
+    REQ_DETAIL_FILE=$PROJ/api/long.get.json
+    COLUMNS=40 screen detail; out=$OUT
+    assert_contains "  host http://host-with-a-very-long-n~" "$out" "a long host is cut at the width (LC_ALL=C, so with a ~)"
+    assert_contains "  uri  /a/path/that/goes/on/and/on/an~" "$out" "and so is a long uri"
+    assert_eq "1" "$(( ${#REQ_SCREEN_LINES[1]} <= 39 && ${#REQ_SCREEN_LINES[2]} <= 39 ))" "both lines fit inside the 40 columns of the terminal"
 }
 
 test_detail_bad_address() {
@@ -367,6 +383,16 @@ test_detail_bad_address() {
     assert_eq "1" "$REQ_DETAIL_VALID" "the request itself is valid"
     assert_eq "! invalid address in the url: it contains whitespace" "${REQ_SCREEN_LINES[0]}" "the problem is pinned at the top"
     assert_contains "GET    badaddr" "${REQ_SCREEN_LINES[1]}" "and the details follow it"
+
+    req_request_write "$PROJ/api" ftpaddr GET ftp://files.example.com /pub >/dev/null
+    REQ_DETAIL_FILE=$PROJ/api/ftpaddr.get.json
+    COLUMNS=80 screen detail
+    assert_eq '! invalid address in the url: the scheme "ftp" is not http or https' "${REQ_SCREEN_LINES[0]}" "a scheme other than http or https is pinned too, judged on the host and the uri joined"
+
+    req_request_write "$PROJ/api" nohost GET "http://" /x >/dev/null
+    REQ_DETAIL_FILE=$PROJ/api/nohost.get.json
+    COLUMNS=80 screen detail
+    assert_eq '! invalid address in the url: there is no host after "://"' "${REQ_SCREEN_LINES[0]}" "so is a scheme with no host before the uri"
 
     # shellcheck disable=SC2016  # a ${key} placeholder, literal text
     req_request_write "$PROJ/api" goodaddr GET http://example.com '/${path}' >/dev/null
@@ -2108,7 +2134,7 @@ test_detail_screen
 test_detail_params
 test_detail_raw_data
 test_detail_invalid
-test_detail_address_joined
+test_detail_address
 test_detail_bad_address
 test_invalid_many_problems
 test_invalid_long_path
