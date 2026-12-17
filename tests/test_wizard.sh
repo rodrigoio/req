@@ -82,7 +82,7 @@ test_pairs_and_presets() {
 test_new() {
     echo "wizard: new request"
     fresh new
-    IN=$'my-req\npost\nhttp://x/a\nn\n'; run req_wizard_new "$D"
+    IN=$'my-req\npost\nhttp://x\n/\n/a\nn\n'; run req_wizard_new "$D"
     assert_eq "0" "$STATUS" "creates a minimal request"
     assert_contains "Created $D/my-req.post.json" "$OUT" "reports the created file"
     assert_eq "0" "$(req_request_check "$D/my-req.post.json" 2>/dev/null; echo $?)" "the file is valid"
@@ -90,7 +90,7 @@ test_new() {
     assert_eq "$D/my-req.post.json" "$REQ_LAST_FILE" "REQ_LAST_FILE points to it"
 
     fresh full
-    IN=$'full\nPOST\nhttp://x/a\ny\nthe desc\n1\nX-A=1\n-Accept\n\npage=2\n\nn\nuser=ann\n\n'; run req_wizard_new "$D"
+    IN=$'full\nPOST\nhttp://x\n/\n/a\ny\nthe desc\n1\nX-A=1\n-Accept\n\npage=2\n\nn\nuser=ann\n\n'; run req_wizard_new "$D"
     assert_eq "0" "$STATUS" "creates a request with optional fields"
     f=$D/full.post.json
     assert_eq "the desc" "$(req_request_get "$f" description)" "description"
@@ -104,7 +104,7 @@ test_new() {
     # shellcheck disable=SC2016  # the editor script is run by sh, not expanded here
     fake_editor "$bin/json-ed" 'printf "{\"user\": \"ann\"}\n" >"$1"'
     fresh rawnew
-    VISUAL=$bin/json-ed IN=$'rn\nPOST\nhttp://x\ny\n\n1\n\n\ny\n'; export VISUAL; run req_wizard_new "$D"
+    VISUAL=$bin/json-ed IN=$'rn\nPOST\nhttp://x\n/\ny\n\n1\n\n\ny\n'; export VISUAL; run req_wizard_new "$D"
     f=$D/rn.post.json
     assert_eq "0" "$STATUS" "creates a request with a raw body"
     assert_eq '{"user":"ann"}' "$(jq -c .raw_data "$f")" "the body typed in the editor is stored as raw_data"
@@ -115,40 +115,56 @@ test_new() {
     # shellcheck disable=SC2016
     fake_editor "$bin/text-ed" 'printf "a plain body\n" >"$1"'
     fresh rawtext
-    VISUAL=$bin/text-ed IN=$'rt\nPUT\nhttp://x\ny\n\n2\n\n\n\n'; export VISUAL; run req_wizard_new "$D"
+    VISUAL=$bin/text-ed IN=$'rt\nPUT\nhttp://x\n/\ny\n\n2\n\n\n\n'; export VISUAL; run req_wizard_new "$D"
     assert_eq "a plain body" "$(jq -r .raw_data "$D/rt.put.json")" "text preset stores the body as text without questions"
     [[ $OUT != *"Not a JSON"* ]]; assert_eq "0" "$?" "no JSON question with the text preset"
 
     fresh rawempty
     # shellcheck disable=SC2016
     fake_editor "$bin/empty-ed" ': >"$1"'
-    VISUAL=$bin/empty-ed IN=$'re\nPOST\nhttp://x\ny\n\n1\n\n\ny\n'; export VISUAL; run req_wizard_new "$D"
+    VISUAL=$bin/empty-ed IN=$'re\nPOST\nhttp://x\n/\ny\n\n1\n\n\ny\n'; export VISUAL; run req_wizard_new "$D"
     assert_eq "null" "$(jq -c .raw_data "$D/re.post.json")" "an emptied editor stores no raw_data"
 
     fresh nopreset
-    VISUAL=$bin/json-ed IN=$'np\nPOST\nhttp://x\ny\n\n4\n\n\nk=v\n\n'; export VISUAL; run req_wizard_new "$D"
+    VISUAL=$bin/json-ed IN=$'np\nPOST\nhttp://x\n/\ny\n\n4\n\n\nk=v\n\n'; export VISUAL; run req_wizard_new "$D"
     assert_eq '{"k":"v"}' "$(req_request_get "$D/np.post.json" parameters)" "without a preset the parameters are asked as before"
     assert_eq "null" "$(jq -c .raw_data "$D/np.post.json")" "and there is no raw_data"
     unset VISUAL
 
     fresh get
-    IN=$'g\nGET\nhttp://x\ny\n\n4\n\n\n'; run req_wizard_new "$D"
+    IN=$'g\nGET\nhttp://x\n/\ny\n\n4\n\n\n'; run req_wizard_new "$D"
     [[ $OUT != *"Parameters:"* ]]; assert_eq "0" "$?" "GET does not ask for parameters"
     assert_eq "0" "$STATUS" "GET with optional fields"
 
     fresh addr
-    IN=$'sp\nGET\nhttp://x:8080/v1/users?a=1\nn\n'; run req_wizard_new "$D"
-    assert_eq "0" "$STATUS" "an address typed whole is accepted"
-    assert_eq "http://x:8080" "$(req_request_get "$D/sp.get.json" host)" "and written as the host"
-    assert_eq "/v1/users?a=1" "$(req_request_get "$D/sp.get.json" uri)" "and the uri"
+    REQ_LAST_HOST=""
+    IN=$'sp\nGET\nhttp://x:8080/v1\n/users?a=1\nn\n'; run req_wizard_new "$D"
+    assert_eq "0" "$STATUS" "the host and the uri are asked apart"
+    assert_contains "Host (e.g. https://api.example.com):" "$OUT" "the host first"
+    assert_contains "URI (the path, e.g. /users):" "$OUT" "then the uri"
+    assert_eq "http://x:8080/v1" "$(req_request_get "$D/sp.get.json" host)" "the host is written as typed"
+    assert_eq "/users?a=1" "$(req_request_get "$D/sp.get.json" uri)" "and the uri"
     assert_eq "" "$(req_request_get "$D/sp.get.json" url)" "with no url field"
+    assert_eq "http://x:8080/v1" "$REQ_LAST_HOST" "the host is kept for the next request of the session"
+
+    IN=$'nx\nGET\n\n/two\nn\n'; run req_wizard_new "$D"
+    assert_contains "[http://x:8080/v1]" "$OUT" "the next one offers it"
+    assert_eq "http://x:8080/v1|/two" "$(req_request_get "$D/nx.get.json" host)|$(req_request_get "$D/nx.get.json" uri)" "and Enter takes it"
+    IN=$'ny\nGET\nhttp://other\n/three\nn\n'; run req_wizard_new "$D"
+    assert_eq "http://other" "$REQ_LAST_HOST" "a new host replaces it"
+    IN=$'nq\nGET\nhttp://never\n'; run req_wizard_new "$D"
+    assert_eq "1" "$STATUS" "end of input at the uri cancels"
+    assert_eq "http://other" "$REQ_LAST_HOST" "and a request that was not created does not change the last host"
+    [[ ! -e $D/nq.get.json ]]; assert_eq "0" "$?" "nothing was written"
 
     fresh retry
-    IN=$'Bad Name\nok-name\nnope\nget\n\nhttp://x\nn\n'; run req_wizard_new "$D"
+    REQ_LAST_HOST=""
+    IN=$'Bad Name\nok-name\nnope\nget\n\nhttp://x\nusers\n/users\nn\n'; run req_wizard_new "$D"
     assert_eq "0" "$STATUS" "retries invalid answers"
     assert_contains "invalid name" "$OUT" "explains the invalid name"
     assert_contains "invalid method: nope" "$OUT" "explains the invalid method"
-    assert_contains "the url is required" "$OUT" "explains the missing url"
+    assert_contains "the host is required" "$OUT" "explains the missing host"
+    assert_contains 'the uri must start with "/"' "$OUT" "and a uri without the slash"
     [[ -f $D/ok-name.get.json ]]; assert_eq "0" "$?" "creates it with the corrected answers"
 
     IN=$'ok-name\nGET\n'; run req_wizard_new "$D"
@@ -163,20 +179,20 @@ test_new() {
     assert_eq "" "$(ls -A "$D")" "nothing was created"
 
     fresh badheader
-    IN=$'bh\nGET\nhttp://x\ny\n\n4\nBad Name=1\n\n\n'; run req_wizard_new "$D"
+    IN=$'bh\nGET\nhttp://x\n/\ny\n\n4\nBad Name=1\n\n\n'; run req_wizard_new "$D"
     assert_eq "1" "$STATUS" "an invalid header is rejected on write"
     assert_contains "invalid name" "$OUT" "explains the invalid header"
     assert_eq "" "$(ls -A "$D")" "nothing is written then"
 
     fresh headerph
-    IN=$'hp\nGET\nhttp://x\ny\n\n4\nX-Token=Bearer ${token}\nAccept=a/b:c=d\n\n\n'; run req_wizard_new "$D"
+    IN=$'hp\nGET\nhttp://x\n/\ny\n\n4\nX-Token=Bearer ${token}\nAccept=a/b:c=d\n\n\n'; run req_wizard_new "$D"
     assert_eq "0" "$STATUS" "headers typed as key=value are accepted"
     # shellcheck disable=SC2016  # a placeholder is literal text here
     assert_eq '{"X-Token":"Bearer ${token}","Accept":"a/b:c=d"}' "$(req_request_get "$D/hp.get.json" headers)" \
         "a header value keeps its placeholder, = and :"
 
     fresh headerold
-    IN=$'ho\nGET\nhttp://x\ny\n\n4\nX-Token: abc\n\n\n'; run req_wizard_new "$D"
+    IN=$'ho\nGET\nhttp://x\n/\ny\n\n4\nX-Token: abc\n\n\n'; run req_wizard_new "$D"
     assert_contains "expected key=value" "$OUT" "a key: value header line is refused with the format"
     assert_eq "0" "$STATUS" "and the request is still made, without that header"
     assert_eq '{}' "$(req_request_get "$D/ho.get.json" headers)" "nothing of the refused line is stored"

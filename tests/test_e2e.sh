@@ -46,9 +46,10 @@ test_flow() {
     state=$REQ_CONFIG_DIR/projects/$id
 
     # 2. create a request through the menu (name, method, url, no editor), then quit
-    out=$(menu "$(cmd n)" "login"$'\r' "POST"$'\r' "http://127.0.0.1:$port/echo"$'\r' "n"$'\r' "$(cmd q)")
+    out=$(menu "$(cmd n)" "login"$'\r' "POST"$'\r' "http://127.0.0.1:$port"$'\r' "/echo"$'\r' "n"$'\r' "$(cmd q)")
     assert_contains "created login.post.json" "$out" "the menu created the request"
     [[ -f $work/login.post.json ]]; assert_eq "0" "$?" "in the workspace"
+    assert_eq "http://127.0.0.1:$port|/echo" "$(jq -r '"\(.host)|\(.uri)"' "$work/login.post.json")" "with the host and the uri it was asked"
 
     # 3. the request gets placeholders (what :e would do in an editor)
     # shellcheck disable=SC2016  # the placeholders are jq strings on purpose
@@ -409,6 +410,20 @@ test_vars() {
     cd "$ROOT" || return
 }
 
+test_last_host() {
+    echo "e2e: :n offers the last host of the session"
+    command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
+    local work=$TMP/lasthost out
+    mkdir -p "$work" && cd "$work" || return
+    $REQ init >/dev/null 2>&1
+    out=$(menu "$(cmd n)" "one"$'\r' "GET"$'\r' "https://api.example.com/v1"$'\r' "/users"$'\r' "n"$'\r' \
+        "$(cmd n)" "two"$'\r' "GET"$'\r' $'\r' "/orders/7"$'\r' "n"$'\r' "$(cmd q)")
+    assert_contains "[https://api.example.com/v1]" "$out" "the second :n offers the host of the first"
+    assert_eq "https://api.example.com/v1|/users" "$(jq -r '"\(.host)|\(.uri)"' one.get.json)" "the first request has the host and the uri it was given"
+    assert_eq "https://api.example.com/v1|/orders/7" "$(jq -r '"\(.host)|\(.uri)"' two.get.json)" "the second took the host with Enter and has its own uri"
+    cd "$ROOT" || return
+}
+
 test_headers() {
     echo "e2e: headers are typed as key=value, like query and parameters"
     command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
@@ -423,7 +438,7 @@ test_headers() {
 
     # 1. :n: a header with a placeholder typed as key=value is stored; one typed as key: value is refused
     # shellcheck disable=SC2016  # a placeholder, literal text
-    out=$(menu "$(cmd n)" "ping"$'\r' "GET"$'\r' "http://127.0.0.1:$port/echo"$'\r' "y"$'\r' $'\r' "4"$'\r' \
+    out=$(menu "$(cmd n)" "ping"$'\r' "GET"$'\r' "http://127.0.0.1:$port"$'\r' "/echo"$'\r' "y"$'\r' $'\r' "4"$'\r' \
         'X-Test=Bearer ${tok}'$'\r' 'Accept: a/b'$'\r' $'\r' $'\r' "$(cmd q)")
     assert_contains "Headers: key=value per line" "$out" ":n asks for the headers as key=value"
     assert_contains "expected key=value" "$out" "a header typed as key: value is refused with the format"
@@ -581,6 +596,7 @@ test_usability
 test_response_view
 test_environments
 test_vars
+test_last_host
 test_headers
 test_start_clear
 test_usability_release

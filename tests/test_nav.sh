@@ -818,7 +818,8 @@ test_command_actions() {
     type_keys : n
     req_nav_handle enter 3<<<$'fresh-one
 PATCH
-http://x/f
+http://x
+/f
 n
 ' >/dev/null
     [[ -f $PROJ/api/fresh-one.patch.json ]]; assert_eq "0" "$?" ":n creates a request in the current directory"
@@ -1889,7 +1890,7 @@ test_dynamic_root() {
     # :n at the root creates the request in the workspace and lists it.
     REQ_INPUT_FD=3
     type_keys : n
-    req_nav_handle enter 3<<<$'root-req\nGET\nhttp://x/r\nn\n' >"$TMP/new.out" 2>&1
+    req_nav_handle enter 3<<<$'root-req\nGET\nhttp://x\n/r\nn\n' >"$TMP/new.out" 2>&1
     out=$(<"$TMP/new.out")
     REQ_INPUT_FD=0
     assert_contains "New request in /" "$out" ":n at the root says where it creates the request"
@@ -1911,7 +1912,7 @@ test_command_flow() {
     local p=$TMP/flow out
     mkdir -p "$p/svc"; printf 'svc\n' >"$p/.req"
     # Keys and the wizard's answers arrive on the same stream, as they do on a terminal.
-    out=$({ keys enter; keys : n enter; printf 'ping\nGET\nhttp://x/p\nn\n'; keys : q enter; } | req_nav_run "$p/.req" 2>&1)
+    out=$({ keys enter; keys : n enter; printf 'ping\nGET\nhttp://x\n/p\nn\n'; keys : q enter; } | req_nav_run "$p/.req" 2>&1)
     assert_contains "Created $p/svc/ping.get.json" "$out" "the wizard ran inside the loop"
     assert_contains "created ping.get.json" "$out" "the status appeared on the next screen"
     [[ -f $p/svc/ping.get.json ]]; assert_eq "0" "$?" "the request exists"
@@ -1933,7 +1934,7 @@ test_review_flow() {
         keys : e d enter; printf 'gateway\n'
         keys : c p enter; printf '\n'
         keys : r m enter; printf 'y\n'
-        keys enter; keys : n enter; printf 'extra\nGET\nhttp://x/e\nn\n'
+        keys enter; keys : n enter; printf 'extra\nGET\nhttp://x\n/e\nn\n'
         keys : r m enter; printf 'y\n'
         keys : q enter
     } | req_nav_run "$p/.req" 2>&1)
@@ -1958,12 +1959,12 @@ test_workspace_flow() {
     # create a request, copy it, remove the copy. Quit.
     out=$({
         keys : n d ' ' a p i enter
-        keys : n enter; printf 'top\nGET\nhttp://x/t\nn\n'
+        keys : n enter; printf 'top\nGET\nhttp://x\n/t\nn\n'
         keys up; keys : e d ' ' g a t e w a y enter
         keys : c p enter; printf '\n'
         keys : r m enter; printf 'y\n'
         keys up; keys enter
-        keys : n enter; printf 'inner\nGET\nhttp://x/i\nn\n'
+        keys : n enter; printf 'inner\nGET\nhttp://x\n/i\nn\n'
         keys : c p ' ' i n n e r 2 enter
         keys : r m enter; printf 'y\n'
         keys : q enter

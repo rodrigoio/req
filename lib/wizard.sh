@@ -203,8 +203,10 @@ req_wizard_new() {
     method=$REQ_REPLY
     target=$dir/$(req_request_filename "$name" "$method")
     [[ ! -e $target ]] || { req_err "$target already exists"; return 1; }
-    req_ask_url "" || { req_cancelled; return 1; }
-    req_split_address "$REQ_REPLY"; host=$REQ_ADDR_HOST; uri=$REQ_ADDR_URI
+    req_ask_host "$REQ_LAST_HOST" || { req_cancelled; return 1; }
+    host=$REQ_REPLY
+    req_ask_uri "" || { req_cancelled; return 1; }
+    uri=$REQ_REPLY
 
     if req_confirm "Add optional fields (description, headers, query, parameters)?" n; then
         req_prompt "Description" "" && desc=$REQ_REPLY
@@ -232,6 +234,7 @@ req_wizard_new() {
         '{description: $d, headers: $h, query: $q, parameters: $p}
          + (if $r == "" then {} else {raw_data: ($r | fromjson)} end)')
     REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$json") || return 1
+    REQ_LAST_HOST=$host
     printf 'Created %s\n' "$REQ_LAST_FILE"
 }
 

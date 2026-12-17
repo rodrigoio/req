@@ -96,7 +96,7 @@ Press `:` to type a command; Enter runs it, Esc (or Backspace on an empty line) 
 
 | Command | Action |
 |---|---|
-| `:n` | new request in the current directory (the workspace at the root): asks for the name (a slug), method and url, then optionally for a description, a format preset (json, text, html), headers and query. For POST, PUT and PATCH with a preset, it offers to write the body (`raw_data`) in your editor; declining, or choosing no preset, asks for `parameters` instead |
+| `:n` | new request in the current directory (the workspace at the root): asks for the name (a slug), method, host and URI (the host offers the last one used in the session, so it is typed once; the URI is the path, such as `/users`, and starts with `/` or a `${key}`), then optionally for a description, a format preset (json, text, html), headers and query. For POST, PUT and PATCH with a preset, it offers to write the body (`raw_data`) in your editor; declining, or choosing no preset, asks for `parameters` instead |
 | `:nd [name]` | new directory (alias `:mkdir`). it creates a real subdirectory of the current directory (the workspace at the root) |
 | `:ed [name]` | rename the directory under the cursor (asks for the name unless given). The contents move with it; only the last path component changes. On a request it points to `:e` |
 | `:cp [name]` | copy the directory (with everything inside, symbolic links copied as links) or the request under the cursor, or the one open on the details screen. It asks for the new name (default `<name>-copy`) and does not open the edit menu |
@@ -111,7 +111,7 @@ Press `:` to type a command; Enter runs it, Esc (or Backspace on an empty line) 
 | `:h` | help: lists every key and command (alias `:help`); any key goes back. A new command is added to the `REQ_HELP_ROWS` table in `lib/cmd.sh` |
 | `:q` | quit, without asking for confirmation |
 
-In the prompts, Enter accepts the default shown in brackets and an empty name cancels. In the key/value prompts (headers, query and parameters, in `:n` and `:e`), `key=value` sets an entry (a header is `Authorization=Bearer ${token}`, and the value may hold `=` and `:`), `-key` removes it and an empty line finishes; a line written as `key: value` is refused. Directory and request names are slugs: lowercase letters, digits and hyphens.
+In the prompts, Enter accepts the default shown in brackets and an empty name cancels; the host and the URI are required, and an empty answer is asked again. In the key/value prompts (headers, query and parameters, in `:n` and `:e`), `key=value` sets an entry (a header is `Authorization=Bearer ${token}`, and the value may hold `=` and `:`), `-key` removes it and an empty line finishes; a line written as `key: value` is refused. Directory and request names are slugs: lowercase letters, digits and hyphens.
 
 ## Development
 
