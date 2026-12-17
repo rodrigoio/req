@@ -617,8 +617,54 @@ test_split_address() {
     split_is "" "" "/" "an empty text gives an empty host and /"
 }
 
+# shellcheck disable=SC2016  # a ${key} in single quotes is the text a user types, not an expansion
+test_ask_host_uri() {
+    echo "wizard: asking for the host and the uri"
+    IN=$'https://api.example.com\n'; run req_ask_host ""
+    assert_eq "0" "$STATUS" "a host is accepted"
+    assert_eq "https://api.example.com" "$REQ_REPLY" "and left in REQ_REPLY"
+    assert_contains "Host (e.g. https://api.example.com):" "$OUT" "the prompt gives an example and no default when there is none"
+    IN=$'\nhttp://x\n'; run req_ask_host ""
+    assert_eq "http://x" "$REQ_REPLY" "an empty host is asked again"
+    assert_contains "the host is required" "$OUT" "with the reason"
+    IN=$'${base}\n'; run req_ask_host ""
+    assert_eq '${base}' "$REQ_REPLY" "a host kept in a variable is a host"
+    IN=$'https://a.example.com/v1\n'; run req_ask_host ""
+    assert_eq "https://a.example.com/v1" "$REQ_REPLY" "so is one with a base path"
+    IN='<EOF>'; run req_ask_host ""; assert_eq "1" "$STATUS" "end of input cancels"
+
+    IN=$'\n'; run req_ask_host "http://last.example.com"
+    assert_eq "http://last.example.com" "$REQ_REPLY" "Enter takes the default the caller gives"
+    assert_contains "[http://last.example.com]" "$OUT" "and the prompt shows it"
+    IN=$'http://other\n'; run req_ask_host "http://last.example.com"
+    assert_eq "http://other" "$REQ_REPLY" "an answer replaces it"
+
+    IN=$'/users\n'; run req_ask_uri ""
+    assert_eq "0" "$STATUS" "a uri is accepted"
+    assert_eq "/users" "$REQ_REPLY" "and left in REQ_REPLY"
+    assert_contains "URI (the path, e.g. /users):" "$OUT" "the prompt gives an example"
+    IN=$'/users?active=1&page=2\n'; run req_ask_uri ""
+    assert_eq "/users?active=1&page=2" "$REQ_REPLY" "a query in the uri is kept"
+    IN=$'${path}/x\n'; run req_ask_uri ""
+    assert_eq '${path}/x' "$REQ_REPLY" "a uri may start with a variable"
+    IN=$'\n/ok\n'; run req_ask_uri ""
+    assert_eq "/ok" "$REQ_REPLY" "an empty uri is asked again"
+    assert_contains "the uri is required" "$OUT" "with the reason"
+    IN=$'users\n/users\n'; run req_ask_uri ""
+    assert_eq "/users" "$REQ_REPLY" "a uri without the slash is asked again"
+    assert_contains 'the uri must start with "/"' "$OUT" "saying how it must start"
+    assert_contains "such as /users" "$OUT" "and giving an example"
+    IN=$'?a=1\n/q\n'; run req_ask_uri ""
+    assert_eq "/q" "$REQ_REPLY" "a bare query is not a uri either"
+    IN=$'\n'; run req_ask_uri "/was"
+    assert_eq "/was" "$REQ_REPLY" "the default given is taken with Enter"
+    assert_contains "[/was]" "$OUT" "and shown"
+    IN='<EOF>'; run req_ask_uri ""; assert_eq "1" "$STATUS" "end of input cancels"
+}
+
 test_ask_name
 test_split_address
+test_ask_host_uri
 test_pairs_and_presets
 test_new
 test_edit

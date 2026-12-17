@@ -7,6 +7,7 @@ REQ_REPLY_JSON="{}"     # last object built by req_ask_pairs / req_ask_preset
 REQ_PRESET=none         # format chosen by the last req_ask_preset: json, text, html or none
 REQ_LAST_FILE=""        # last request file written by a wizard
 REQ_LAST_DIR=""         # last directory created by a wizard
+REQ_LAST_HOST=""        # host of the last request created or edited in this session: the default of the next Host prompt
 
 req_cancelled() {
     printf 'Cancelled.\n'
@@ -44,6 +45,33 @@ req_ask_url() {
         req_prompt "URL" "${1-}" || return 1
         [[ -n $REQ_REPLY ]] && return 0
         req_err "the url is required"
+    done
+}
+
+# req_ask_host <default> - asks for the host of a request: the scheme, the authority and an optional base path
+# (https://api.example.com/v1), or a ${key}. It is required, so an empty answer is asked again. The caller gives the
+# default: :n gives REQ_LAST_HOST (the host is edited once and the uri often, so the next request offers the last
+# host), :e the host of the request.
+req_ask_host() {
+    local def=$1
+    while :; do
+        req_prompt "Host (e.g. https://api.example.com)" "$def" || return 1
+        [[ -n $REQ_REPLY ]] && return 0
+        req_err "the host is required"
+    done
+}
+
+# req_ask_uri <default> - asks for the uri of a request, the path with its optional query (/users?active=1). It is
+# required and starts with "/" or with a ${key}; any other answer is asked again. The caller gives the default.
+req_ask_uri() {
+    local def=$1
+    while :; do
+        req_prompt "URI (the path, e.g. /users)" "$def" || return 1
+        case $REQ_REPLY in
+            "") req_err "the uri is required" ;;
+            /*|\$\{*) return 0 ;;
+            *) req_err 'the uri must start with "/" (the path of the request, such as /users)' ;;
+        esac
     done
 }
 
