@@ -164,7 +164,7 @@ req_subst() {
 }
 
 # The fields of a request that go to curl, where req_subst_json works; property names are never substituted.
-REQ_SUBST_FIELDS='["url","host","uri","headers","query","parameters","raw_data","files"]'
+REQ_SUBST_FIELDS='["host","uri","headers","query","parameters","raw_data","files"]'
 
 # shellcheck disable=SC2034  # REQ_SUBST_OUT is read by the callers
 # req_subst_json <request json> <env> [project id] - req_subst for a request: every ${key} in the string

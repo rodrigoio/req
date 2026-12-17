@@ -61,7 +61,7 @@ test_build_standalone() {
     for _ in {1..50}; do [[ -s $TMP/port ]] && break; sleep 0.1; done
     [[ -s $TMP/port ]] || { echo "  skip the mock server did not start"; return; }
     port=$(<"$TMP/port")
-    printf '{"name":"echo-test","method":"GET","url":"http://127.0.0.1:%s/echo?q=1"}\n' "$port" >"$work/echo-test.get.json"
+    printf '{"name":"echo-test","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo?q=1"}\n' "$port" >"$work/echo-test.get.json"
     out=$(cd "$work" && bash "$lone/req.sh" run echo-test.get.json 2>&1); assert_eq "0" "$?" "req run works"
     assert_contains "200" "$out" "and shows the status of the response"
     assert_contains "Total" "$out" "and the timing profile"

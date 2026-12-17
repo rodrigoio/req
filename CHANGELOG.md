@@ -10,11 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Write the address of a request as two fields, `host` (such as `https://api.example.com`) and `uri` (the path, such
-  as `/users`), instead of the single `url`. `req` sends them joined, with one `/` between them when both have it,
-  and then adds the `query`; `${key}` is replaced in both. A request has the `url` or the `host` and the `uri`, never
-  both, and the `uri` must start with `/`.
-- Save the requests made or changed in the menu (`:n`, `:e`, `:cp`, `:d`) with `host` and `uri`: the address typed is
-  split at the first `/` after the host, and a request that still has a `url` is saved split.
+  as `/users`), in place of the single `url`: the host is set once and the uri changes all the time. `req` sends
+  them joined, with one `/` between them when both have it, and then adds the `query`; `${key}` is replaced in both.
+  Both are required, and the `uri` must start with `/` or a `${key}`.
 
 ### Changed
 
@@ -24,9 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ask the `Host` and the `URI` apart in `:n`, in place of one `URL`: the host offers the last one used in the session,
   so it is typed once and only the URI changes from one request to the next. Both are required, and the URI must
   start with `/` or a `${key}`.
-- Show the `host` and the `uri` of a request on two lines in its details, in place of the `url` line. A request
-  that still has a `url` shows it as before. The warning at the top about an address that cannot be used judges the two
-  joined.
+- Show the `host` and the `uri` of a request on two lines in its details, in place of the `url` line. The warning at
+  the top about an address that cannot be used judges the two joined.
+
+### Removed
+
+- **BREAKING:** the `url` field of a request is no longer read. A request that has it is invalid: the details show
+  `field "url" was split into "host" and "uri"`, nothing is sent, and the file is not changed. To migrate, replace
+  `"url": "https://api.example.com/users"` by `"host": "https://api.example.com", "uri": "/users"` in each request
+  file (and `"url": "${host}/users"` by `"host": "${host}", "uri": "/users"`).
 
 ## [0.6.1] - 2026-11-23
 

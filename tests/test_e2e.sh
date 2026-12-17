@@ -113,10 +113,11 @@ test_notifications() {
     mkdir -p "$work" && cd "$work" || return
     $REQ init >/dev/null 2>&1
     printf 'restore_cursor=no\n' >"$REQ_CONFIG_DIR/projects/notes/config"      # every run opens at the top
-    printf '{"name":"bad-address","method":"GET","url":"http://exa mple.com"}\n' >bad-address.get.json
-    printf '{"name":"broken-one","method":"GET","url":"http://example.com","field_made_up_for_the_test":3}\n' >broken-one.get.json
+    printf '{"name":"bad-address","method":"GET","host":"http://exa mple.com","uri":"/"}\n' >bad-address.get.json
+    printf '{"name":"broken-one","method":"GET","host":"http://example.com","uri":"/","field_made_up_for_the_test":3}\n' >broken-one.get.json
     # shellcheck disable=SC2016  # a placeholder, literal text
-    printf '{"name":"no-key","method":"GET","url":"http://127.0.0.1:1/${key_made_up_for_the_test}"}\n' >no-key.get.json
+    printf '{"name":"no-key","method":"GET","host":"http://127.0.0.1:1","uri":"/${key_made_up_for_the_test}"}\n' >no-key.get.json
+    printf '{"name":"old-url","method":"GET","url":"http://127.0.0.1:1/old"}\n' >old-url.get.json
 
     out=$(menu "$(cmd zz)" "$(cmd q)")
     assert_contains "! unknown command :zz (:h lists the commands)" "$out" "an incorrect command shows the warning bar"
@@ -126,6 +127,12 @@ test_notifications() {
     out=$(menu "$down" "$ENTER" "$(cmd q)")                              # broken-one, the second item
     assert_contains '! invalid request: unknown field "field_made_up_for_the_test"' "$out" "an invalid request pins its problem at the top"
     assert_eq "1" "$(( $(grep -c -F '! invalid request:' <<<"$out") >= 2 ))" "and it stays while the request is open and a command is typed"
+
+    out=$(menu "$down" "$down" "$down" "$ENTER" "$(cmd q)")              # old-url, the fourth item
+    assert_contains '! invalid request: field "url" was split into "host" and "uri"' "$out" "a request with the old url is pinned as invalid, with how to fix it"
+    out=$($REQ run "$work/old-url.get.json" 2>&1); assert_eq "1" "$?" "req run does not send a request with the old url"
+    assert_contains 'field "url" was split into "host" and "uri"' "$out" "and says why"
+    assert_eq '{"name":"old-url","method":"GET","url":"http://127.0.0.1:1/old"}' "$(<old-url.get.json)" "the file is left as it was"
 
     out=$(menu "$ENTER" "$(cmd q)")                                      # bad-address, the first item
     assert_contains "! invalid address in the url: it contains whitespace" "$out" "an address that is not usable is pinned too"
@@ -157,7 +164,7 @@ test_usability() {
     $REQ init >/dev/null 2>&1
     log=$REQ_CONFIG_DIR/projects/usability/req.log
     printf 'restore_cursor=no\nlog=yes\n' >"$REQ_CONFIG_DIR/projects/usability/config"
-    printf '{"name":"ping","method":"GET","url":"http://127.0.0.1:%s/echo?q=ping_marker"}\n' "$port" >ping.get.json
+    printf '{"name":"ping","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo?q=ping_marker"}\n' "$port" >ping.get.json
 
     # The details of the request, a run (its result stays on the screen), Ctrl-L, quit. The raw bytes
     # are needed to see the clear sequence (PTY_RAW keeps the escapes).
@@ -168,7 +175,7 @@ test_usability() {
     assert_eq "2" "$count" "the terminal was cleared when the menu started and once by Ctrl-L (no draw cleared it)"
     after=${out##*"$clear"}
     assert_eq "GET    ping" "${after%%$'\n'*}" "the menu is drawn again right after, from the top: the details come first, without the logo"
-    assert_contains "url  http://" "$(sed -n 2p <<<"$after")" "and the same request is open: its url is under it"
+    assert_contains "host http://" "$(sed -n 2p <<<"$after")" "and the same request is open: its host is under it"
     assert_not_contains "HTTP 200" "$after" "and the old result is not drawn again"
 
     # What that run wrote to the log is what req log shows, and it keeps following.
@@ -196,9 +203,9 @@ test_response_view() {
     $REQ init >/dev/null 2>&1
     printf 'restore_cursor=no\n' >"$REQ_CONFIG_DIR/projects/viewer/config"
     # In the order of the menu: ping (JSON), plain-text (text/plain), refused (nothing listens there).
-    printf '{"name":"ping","method":"GET","url":"http://127.0.0.1:%s/echo"}\n' "$port" >ping.get.json
-    printf '{"name":"plain-text","method":"GET","url":"http://127.0.0.1:%s/text"}\n' "$port" >plain-text.get.json
-    printf '{"name":"refused","method":"GET","url":"http://127.0.0.1:1/x"}\n' >refused.get.json
+    printf '{"name":"ping","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo"}\n' "$port" >ping.get.json
+    printf '{"name":"plain-text","method":"GET","host":"http://127.0.0.1:%s","uri":"/text"}\n' "$port" >plain-text.get.json
+    printf '{"name":"refused","method":"GET","host":"http://127.0.0.1:1","uri":"/x"}\n' >refused.get.json
     # A pager that keeps what it is given in a file, so the test can look at it.
     cat >"$standin" <<'EOF'
 #!/bin/sh
@@ -247,8 +254,8 @@ test_environments() {
     $REQ init >/dev/null 2>&1
     state=$REQ_CONFIG_DIR/projects/envs; envdir=$state/env
     printf 'restore_cursor=no\n' >"$state/config"
-    printf '{"name":"a-ping","method":"GET","url":"http://127.0.0.1:%s/echo","headers":{"X-Test":"${tag}"}}\n' "$port" >a-ping.get.json
-    printf '{"name":"b-extra","method":"GET","url":"http://127.0.0.1:%s/echo/${extra}"}\n' "$port" >b-extra.get.json
+    printf '{"name":"a-ping","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo","headers":{"X-Test":"${tag}"}}\n' "$port" >a-ping.get.json
+    printf '{"name":"b-extra","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo/${extra}"}\n' "$port" >b-extra.get.json
 
     # 1. nothing is made by hand: env/ and default (a folder with a vars file) exist right after req init, private
     [[ -d $envdir/default && -f $envdir/default/vars ]]; assert_eq "0" "$?" "req init made the env folder and the default environment"
@@ -335,7 +342,7 @@ test_vars() {
     $REQ init >/dev/null 2>&1
     state=$REQ_CONFIG_DIR/projects/varsproj; file=$state/env/default/vars
     printf 'restore_cursor=no\n' >"$state/config"
-    printf '{"name":"a-ping","method":"GET","url":"${host}/echo","headers":{"X-Test":"${tag}"}}\n' >a-ping.get.json
+    printf '{"name":"a-ping","method":"GET","host":"${host}","uri":"/echo","headers":{"X-Test":"${tag}"}}\n' >a-ping.get.json
     printf '#!/bin/sh\nprintf "host=http://127.0.0.1:%s\\ntag=from-vars\\n" >>"$1"\n' "$port" >"$fakes/writer"
     printf '#!/bin/sh\necho "tag=second-line" >>"$1"\n' >"$fakes/second"
     printf '#!/bin/sh\nprintf "ok=1\\nthis line is not a pair\\n" >"$1"\n' >"$fakes/breaker"
@@ -477,7 +484,7 @@ test_start_clear() {
     mkdir -p "$work" "$empty" && cd "$work" || return
     $REQ init >/dev/null 2>&1
     printf 'restore_cursor=no\n' >"$REQ_CONFIG_DIR/projects/startclear/config"
-    printf '{"name":"ping","method":"GET","url":"http://127.0.0.1:%s/echo"}\n' "$port" >ping.get.json
+    printf '{"name":"ping","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo"}\n' "$port" >ping.get.json
 
     # 1. the first thing a start prints is the clear, once, and the menu comes after it
     out=$(PTY_RAW=1 menu "$(cmd q)")
@@ -514,8 +521,8 @@ test_usability_release() {
     $REQ init >/dev/null 2>&1
     state=$REQ_CONFIG_DIR/projects/usab
     printf 'restore_cursor=no\n' >"$state/config"
-    printf '{"name":"ping","method":"GET","url":"http://127.0.0.1:%s/echo"}\n' "$port" >sub/ping.get.json
-    printf '{"name":"top","method":"GET","url":"http://127.0.0.1:%s/echo"}\n' "$port" >top.get.json
+    printf '{"name":"ping","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo"}\n' "$port" >sub/ping.get.json
+    printf '{"name":"top","method":"GET","host":"http://127.0.0.1:%s","uri":"/echo"}\n' "$port" >top.get.json
 
     # 1. a clean start, no hint line on the list, and q at the root ends the program by itself
     out=$(PTY_RAW=1 guarded_menu "q"); status=$?
@@ -584,7 +591,7 @@ test_usability_release() {
     assert_eq "0" "$(grep -c -E '^\{❯\} Req[[:space:]]*$' <<<"$out")" "the logo has no row of its own"
     # the details block: the row above its first line (where a logo of its own would be) up to the next list header
     details=$(awk '/^GET    top/ { on = 1; print prev } on && /\{❯\} Req/ { exit } on { print } { prev = $0 }' <<<"$out")
-    assert_contains "url  http://" "$details" "the details of the request were drawn"
+    assert_contains "host http://" "$details" "the details of the request were drawn"
     assert_not_contains "{❯}" "$details" "and they have no logo"
     assert_eq "3" "$(grep -c '{❯} Req / (' <<<"$out")" "the list has it once per draw: the start, the arrow and the way back from the details"
     cd "$ROOT" || return
