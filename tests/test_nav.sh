@@ -70,13 +70,13 @@ make_project() {
     rm -rf "$p"
     mkdir -p "$p/api/v2" "$p/auth"
     printf 'api\nauth\n' >"$p/.req"
-    req_request_write "$p/api" list-users GET http://x/users \
+    req_request_write "$p/api" list-users GET http://x /users \
         '{"description":"lists everyone","headers":{"Accept":"application/json"},"query":{"page":1}}' >/dev/null
-    req_request_write "$p/api" create POST http://x/users \
+    req_request_write "$p/api" create POST http://x /users \
         '{"parameters":{"user":"ann"}}' >/dev/null
-    req_request_write "$p/api" remove DELETE http://x/users \
+    req_request_write "$p/api" remove DELETE http://x /users \
         '{"parameters":{"id":1}}' >/dev/null
-    req_request_write "$p/api/v2" ping DELETE http://x/ping >/dev/null
+    req_request_write "$p/api/v2" ping DELETE http://x /ping >/dev/null
     printf '{"name":"broken","method":"GET","url":"http://x","retries":5}\n' >"$p/api/broken.get.json"
     PROJ=$p
 }
@@ -250,7 +250,7 @@ test_detail_screen() {
     local out; screen detail; out=$OUT
     assert_eq "1" "$REQ_DETAIL_VALID" "valid request"
     assert_contains "GET    list-users" "$out" "method and name"
-    assert_contains "url  http://x/users" "$out" "url"
+    assert_contains "url  http://x/users" "$out" "the address: host and uri joined"
     assert_contains "desc lists everyone" "$out" "description"
     assert_contains "Accept: application/json" "$out" "headers"
     assert_contains "page=1" "$out" "query"
@@ -288,7 +288,7 @@ test_detail_raw_data() {
     req_nav_init "$p/.req"
     show() { REQ_DETAIL_FILE=$1; screen detail; out=$OUT; }
 
-    f=$(req_request_write "$p/d" js POST http://x '{"raw_data":{"a":1,"b":[true,"x"]},"parameters":{"k":"v"}}')
+    f=$(req_request_write "$p/d" js POST http://x / '{"raw_data":{"a":1,"b":[true,"x"]},"parameters":{"k":"v"}}')
     show "$f"
     assert_contains "  Raw data" "$out" "a raw_data section is shown"
     assert_contains '    {' "$out" "JSON is indented (opening line)"
@@ -296,23 +296,23 @@ test_detail_raw_data() {
     assert_contains "Parameters (not sent: raw data takes precedence)" "$out" "parameters are flagged when raw_data wins"
     assert_contains "k=v" "$out" "and still listed"
 
-    f=$(req_request_write "$p/d" tx PUT http://x $'{"raw_data":"line one\\nline two"}')
+    f=$(req_request_write "$p/d" tx PUT http://x / $'{"raw_data":"line one\\nline two"}')
     show "$f"
     assert_contains "    line one" "$out" "text is shown as it is (first line)"
     assert_contains "    line two" "$out" "text is shown as it is (second line)"
     [[ $out != *"not sent"* ]]; assert_eq "0" "$?" "no warning without parameters"
 
-    f=$(req_request_write "$p/d" em POST http://x '{"raw_data":"","parameters":{"k":"v"}}')
+    f=$(req_request_write "$p/d" em POST http://x / '{"raw_data":"","parameters":{"k":"v"}}')
     show "$f"
     [[ $out != *"Raw data"* ]]; assert_eq "0" "$?" "an empty raw_data shows no section"
     [[ $out != *"not sent"* ]]; assert_eq "0" "$?" "and parameters are sent"
 
-    f=$(req_request_write "$p/d" gt GET http://x '{"raw_data":{"a":1}}')
+    f=$(req_request_write "$p/d" gt GET http://x / '{"raw_data":{"a":1}}')
     show "$f"
     assert_contains "Raw data (not sent with GET)" "$out" "GET warns that raw_data is not sent"
 
     big="["; for i in $(seq 1 40); do big+="$i,"; done; big+="0]"
-    f=$(req_request_write "$p/d" bg POST http://x "{\"raw_data\":$big}")
+    f=$(req_request_write "$p/d" bg POST http://x / "{\"raw_data\":$big}")
     show "$f"
     assert_contains "... (28 more lines)" "$out" "a long raw_data is capped"
     assert_eq "1" "$(( $(wc -l <<<"$out") <= REQ_RAW_MAX_LINES + 12 ))" "and the screen stays short"
@@ -340,11 +340,26 @@ test_detail_invalid() {
     req_nav_handle esc; assert_eq "list" "$REQ_VIEW" "Esc goes back"
 }
 
+test_detail_address_joined() {
+    echo "nav: the address in the details"
+    make_project
+    local out
+    req_request_write "$PROJ/api" joined GET http://x:8080/ /a/b '{"query":{"q":"1"}}' >/dev/null
+    req_nav_init "$PROJ/.req"
+    REQ_DETAIL_FILE=$PROJ/api/joined.get.json
+    COLUMNS=80 screen detail; out=$OUT
+    assert_contains "url  http://x:8080/a/b" "$out" "host and uri are joined with one slash"
+    printf '{"name":"old","method":"GET","url":"http://y/z"}\n' >"$PROJ/api/old.get.json"
+    REQ_DETAIL_FILE=$PROJ/api/old.get.json
+    COLUMNS=80 screen detail; out=$OUT
+    assert_contains "url  http://y/z" "$out" "a request that still has the url shows it"
+}
+
 test_detail_bad_address() {
     echo "nav: a request with a broken address"
     make_project
     local f out
-    req_request_write "$PROJ/api" badaddr GET "http://exa mple.com" >/dev/null
+    req_request_write "$PROJ/api" badaddr GET "http://exa mple.com" / >/dev/null
     f=$PROJ/api/badaddr.get.json
     req_nav_init "$PROJ/.req"
     REQ_DETAIL_FILE=$f
@@ -354,7 +369,7 @@ test_detail_bad_address() {
     assert_contains "GET    badaddr" "${REQ_SCREEN_LINES[1]}" "and the details follow it"
 
     # shellcheck disable=SC2016  # a ${key} placeholder, literal text
-    req_request_write "$PROJ/api" goodaddr GET 'http://example.com/${path}' >/dev/null
+    req_request_write "$PROJ/api" goodaddr GET http://example.com '/${path}' >/dev/null
     REQ_DETAIL_FILE=$PROJ/api/goodaddr.get.json
     COLUMNS=80 screen detail
     assert_contains "GET    goodaddr" "${REQ_SCREEN_LINES[0]}" "a good address, placeholders included, has no bar"
@@ -402,7 +417,7 @@ test_truncate_scroll() {
     local p=$TMP/big i out line max
     mkdir -p "$p/d"; printf 'd\n' >"$p/.req"
     for i in $(seq -w 1 30); do
-        req_request_write "$p/d" "a-request-with-a-rather-long-name-number-$i" GET "http://example.com/$i" >/dev/null
+        req_request_write "$p/d" "a-request-with-a-rather-long-name-number-$i" GET http://example.com "/$i" >/dev/null
     done
     req_nav_init "$p/.req"; req_nav_handle enter
 
@@ -445,7 +460,7 @@ test_notification_bars() {
     local p=$TMP/bars out first="! a bar made up for the test" nl=$'\n'
     local saved=("${REQ_NOTIFICATION_PRODUCERS[@]}")
     mkdir -p "$p"; : >"$p/.req"
-    req_request_write "$p" ping GET "http://127.0.0.1:1/x" >/dev/null
+    req_request_write "$p" ping GET http://127.0.0.1:1 /x >/dev/null
 
     out=$(keys enter | req_nav_run "$p/.req" 2>&1)
     assert_eq "{>} Req /" "$(head -n 1 <<<"$out" | cut -c1-9)" "with no producer defined the first row of the screen is the header, which starts with the logo"
@@ -475,7 +490,7 @@ test_root_notice() {
     local original COLUMNS=100       # wide enough for the whole notice
     original=$(declare -f req_notification_is_root)
     mkdir -p "$p"; : >"$p/.req"
-    req_request_write "$p" ping GET "http://127.0.0.1:1/x" >/dev/null
+    req_request_write "$p" ping GET http://127.0.0.1:1 /x >/dev/null
 
     out=$(keys enter | req_nav_run "$p/.req" 2>&1)
     assert_not_contains "running as root" "$out" "another user sees no notice"
@@ -523,9 +538,9 @@ test_run_failures_in_the_bar() {
     rule=$(printf '=%.0s' {1..140})
     mkdir -p "$p"; : >"$p/.req"
     # nothing listens on port 1: curl fails at once, with its own message
-    req_request_write "$p" refused GET "http://127.0.0.1:1/x" >/dev/null
+    req_request_write "$p" refused GET http://127.0.0.1:1 /x >/dev/null
     # shellcheck disable=SC2016  # a ${key} placeholder, literal text
-    req_request_write "$p" nokey GET 'http://127.0.0.1:1/${key_made_up_for_the_test}' >/dev/null
+    req_request_write "$p" nokey GET http://127.0.0.1:1 '/${key_made_up_for_the_test}' >/dev/null
     REQ_NOTIFICATION_WARN=""; REQ_NOTIFICATION_WARN_MORE=0
     REQ_NOTIFICATION_ACTIVE=1
 
@@ -608,7 +623,7 @@ test_logo_in_list_header() {
 
     # the real loop: the list and the details of a request
     p=$TMP/logo-loop; rm -rf "$p"; mkdir -p "$p"; : >"$p/.req"
-    req_request_write "$p" ping GET "http://127.0.0.1:1/x" >/dev/null
+    req_request_write "$p" ping GET http://127.0.0.1:1 /x >/dev/null
     out=$(keys enter | req_nav_run "$p/.req" 2>&1)
     assert_eq "{>} Req /" "$(head -n 1 <<<"$out" | cut -c1-9)" "the loop draws the list first, with the logo in its header"
     assert_eq "1" "$(grep -c '^{>} Req' <<<"$out")" "once for the list, none for the details"
@@ -674,7 +689,7 @@ test_end_to_end() {
     port=$(<"$TMP/port")
 
     mkdir -p "$p/svc"; printf 'svc\n' >"$p/.req"
-    req_request_write "$p/svc" ping GET "http://127.0.0.1:$port/text" '{"description":"checks the service"}' >/dev/null
+    req_request_write "$p/svc" ping GET "http://127.0.0.1:$port" /text '{"description":"checks the service"}' >/dev/null
 
     out=$(keys enter enter enter enter | req_nav_run "$p/.req" 2>&1)
     assert_contains "GET    ping" "$out" "list and details shown"
@@ -1792,7 +1807,7 @@ test_dynamic_root() {
     local p=$TMP/dyn out
     rm -rf "$p"; mkdir -p "$p/zeta" "$p/alpha/inner" "$p/.hidden"
     printf 'old-entry\nzeta/\n' >"$p/.req"       # old one-directory-per-line entries
-    req_request_write "$p" at-root GET http://x/r >/dev/null
+    req_request_write "$p" at-root GET http://x /r >/dev/null
     printf 'not a request' >"$p/notes.txt"
 
     req_nav_init "$p/.req"
@@ -1826,7 +1841,7 @@ test_dynamic_root() {
     # workspace points at a subdirectory: only that directory is seen.
     rm -rf "$p"; mkdir -p "$p/content/api" "$p/code/src"
     printf 'workspace=content\n' >"$p/.req"
-    req_request_write "$p/content/api" ping GET http://x >/dev/null
+    req_request_write "$p/content/api" ping GET http://x / >/dev/null
     req_nav_init "$p/.req"
     assert_eq "api" "${REQ_ITEM_LABEL[*]}" "only the workspace is listed"
     assert_eq "$p/content" "$REQ_NAV_ROOT" "the root is the workspace"
@@ -1883,7 +1898,7 @@ test_review_flow() {
     echo "nav: Review 1 commands through the main loop"
     local p=$TMP/rev out
     mkdir -p "$p/svc"; printf '# project\nsvc\n' >"$p/.req"
-    req_request_write "$p/svc" ping GET http://x/ping >/dev/null
+    req_request_write "$p/svc" ping GET http://x /ping >/dev/null
     # One stream of keys and answers, as on a terminal: help, rename, copy, remove the
     # copy, then create and remove a request inside the renamed directory, quit. No bare
     # Esc is used: it depends on timing and this test must not.
@@ -1981,7 +1996,7 @@ test_cursor_restore() {
     req_project_activate "$PROJ" || return
     f=$(req_cursor_file "$REQ_PROJECT_ID")
     mkdir -p "$PROJ/api/v2/deep"
-    req_request_write "$PROJ/api/v2" ping GET http://x/p >/dev/null
+    req_request_write "$PROJ/api/v2" ping GET http://x /p >/dev/null
 
     req_cursor_save "$REQ_PROJECT_ID" "api/v2" "api/v2/ping.get.json"
     req_nav_init "$PROJ/.req"; req_nav_restore_cursor
@@ -2042,8 +2057,8 @@ test_review2_flow() {
     REQ_CONFIG_DIR=$TMP/rev2-cfg; REQ_CONFIG=()
     mkdir -p "$p/api/v2" "$p/auth"
     printf '# project\nworkspace=.\n' >"$p/.req"
-    req_request_write "$p/api" ping GET http://x/ping >/dev/null
-    req_request_write "$p/api" status GET http://x/status >/dev/null
+    req_request_write "$p/api" ping GET http://x /ping >/dev/null
+    req_request_write "$p/api" status GET http://x /status >/dev/null
 
     # Opening a project registers it in the central directory and makes it current.
     req_project_activate "$p"; id=$REQ_PROJECT_ID
@@ -2093,6 +2108,7 @@ test_detail_screen
 test_detail_params
 test_detail_raw_data
 test_detail_invalid
+test_detail_address_joined
 test_detail_bad_address
 test_invalid_many_problems
 test_invalid_long_path

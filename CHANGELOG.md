@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as `/users`), instead of the single `url`. `req` sends them joined, with one `/` between them when both have it,
   and then adds the `query`; `${key}` is replaced in both. A request has the `url` or the `host` and the `uri`, never
   both, and the `uri` must start with `/`.
+- Save the requests made or changed in the menu (`:n`, `:e`, `:cp`, `:d`) with `host` and `uri`: the address typed is
+  split at the first `/` after the host, and a request that still has a `url` is saved split.
 
 ## [0.6.1] - 2026-11-23
 

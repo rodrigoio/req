@@ -388,7 +388,7 @@ test_execute() {
     assert_eq "7" "$?" "connection refused returns curl's exit code"
 
     echo "http: req_run_request"
-    req_request_write "$TMP" users GET "$base/text" >/dev/null
+    req_request_write "$TMP" users GET "$base" /text >/dev/null
     out=$(NO_COLOR=1 COLUMNS=20 req_run_request "$TMP/users.get.json" 2>&1)
     assert_eq "0" "$?" "run finishes successfully"
     assert_contains "GET $base/text" "$out" "shows method and url"
