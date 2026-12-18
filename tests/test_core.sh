@@ -127,6 +127,48 @@ test_bash_check() {
     assert_eq "0" "$?" "current bash meets the minimum"
 }
 
+# fake_tool <dir> <name> <first line of --version> - an executable that answers --version with one line.
+fake_tool() {
+    mkdir -p "$1"
+    printf '#!/bin/sh\necho "%s"\n' "$3" >"$1/$2"
+    chmod +x "$1/$2"
+}
+
+test_versions() {
+    echo "core: versions of the dependencies"
+    assert_eq "1.6" "$(req_version_number "jq-1.6-159-gcff5336")" "jq with a git suffix: 1.6"
+    assert_eq "1.7.1" "$(req_version_number "jq-1.7.1")" "jq with three parts"
+    assert_eq "7.61.1" "$(req_version_number "curl 7.61.1 (x86_64-redhat-linux-gnu) libcurl/7.61.1")" "the first number of the curl line"
+    assert_eq "5.2.15" "$(req_version_number "5.2.15(1)-release")" "the bash version"
+    req_version_number "no number here" >/dev/null
+    assert_eq "1" "$?" "a text with no number: status 1"
+    req_version_ge 5.2.15 4.4; assert_eq "0" "$?" "5.2.15 is newer than 4.4"
+    req_version_ge 4.4 4.4; assert_eq "0" "$?" "the minimum itself is enough"
+    req_version_ge 4.4.20 4.4; assert_eq "0" "$?" "4.4.20 meets 4.4"
+    req_version_ge 7.61 7.61.0; assert_eq "0" "$?" "a missing part counts as 0"
+    req_version_ge 4.3 4.4; assert_eq "1" "$?" "4.3 is older than 4.4"
+    req_version_ge 7.60.9 7.61.0; assert_eq "1" "$?" "7.60.9 is older than 7.61.0"
+    req_version_ge 1.10 1.9; assert_eq "0" "$?" "1.10 is newer than 1.9, as numbers"
+    req_version_ge 1.5 1.6; assert_eq "1" "$?" "jq 1.5 is older than 1.6"
+    req_version_ge 2 1.6; assert_eq "0" "$?" "a version with one part: 2 is newer than 1.6"
+    req_version_ge 1.06 1.6; assert_eq "0" "$?" "a part with a leading zero is a number, not octal"
+    local bin=$TMP/vbin
+    fake_tool "$bin" curl "curl 7.61.1 (x86_64-redhat-linux-gnu) libcurl/7.61.1 OpenSSL/1.1.1k"
+    fake_tool "$bin" jq "jq-1.6"
+    assert_eq "7.61.1" "$(PATH=$bin req_dep_version curl)" "the version of curl, from its first line"
+    assert_eq "1.6" "$(PATH=$bin req_dep_version jq)" "the version of jq"
+    assert_eq "${BASH_VERSION%%[!0-9.]*}" "$(req_dep_version bash)" "the version of bash is the running one"
+    PATH=$TMP/empty-version-bin req_dep_version curl >/dev/null 2>&1
+    assert_eq "1" "$?" "a dependency that is not there has no version"
+    req_dep_version perl >/dev/null
+    assert_eq "1" "$?" "a name that is not a dependency of req has none"
+    local d ok=0
+    for d in bash curl jq; do
+        [[ -n ${REQ_MIN_VERSION[$d]-} ]] && ok=$((ok + 1))
+    done
+    assert_eq "3" "$ok" "the table has a minimum for bash, curl and jq"
+}
+
 test_logo() {
     echo "ui: the logo"
     local old=$REQ_COLORS
@@ -213,6 +255,7 @@ test_check_deps_message
 test_editor
 test_editor_for_a_file
 test_bash_check
+test_versions
 test_colors
 test_logo
 test_confirm
