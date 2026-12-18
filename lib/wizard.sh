@@ -231,7 +231,7 @@ req_wizard_new() {
 }
 
 req_edit_show() {
-    jq -r '
+    jq -r "$REQ_JQ_ADDRESS"'
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
