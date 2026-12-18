@@ -136,6 +136,13 @@ test_new() {
     [[ $OUT != *"Parameters:"* ]]; assert_eq "0" "$?" "GET does not ask for parameters"
     assert_eq "0" "$STATUS" "GET with optional fields"
 
+    fresh addr
+    IN=$'sp\nGET\nhttp://x:8080/v1/users?a=1\nn\n'; run req_wizard_new "$D"
+    assert_eq "0" "$STATUS" "an address typed whole is accepted"
+    assert_eq "http://x:8080" "$(req_request_get "$D/sp.get.json" host)" "and written as the host"
+    assert_eq "/v1/users?a=1" "$(req_request_get "$D/sp.get.json" uri)" "and the uri"
+    assert_eq "" "$(req_request_get "$D/sp.get.json" url)" "with no url field"
+
     fresh retry
     IN=$'Bad Name\nok-name\nnope\nget\n\nhttp://x\nn\n'; run req_wizard_new "$D"
     assert_eq "0" "$STATUS" "retries invalid answers"
@@ -178,7 +185,7 @@ test_new() {
 test_edit() {
     echo "wizard: edit request"
     fresh edit
-    req_request_write "$D" base GET http://x '{"description":"old","headers":{"A":"1"}}' >/dev/null
+    req_request_write "$D" base GET http://x / '{"description":"old","headers":{"A":"1"}}' >/dev/null
     f=$D/base.get.json
     before=$(<"$f")
 
@@ -191,6 +198,17 @@ test_edit() {
     IN=$'9\nq\n'; run req_wizard_edit "$f"
     assert_contains "choose 1-8, s or q" "$OUT" "an invalid choice is explained"
 
+    local o=$TMP/oldurl
+    mkdir -p "$o"
+    printf '{"name":"old","method":"GET","url":"https://z.example.com/a/b?c=1","description":"d"}\n' >"$o/old.get.json"
+    IN=$'s\n'; run req_wizard_edit "$o/old.get.json"
+    assert_eq "0" "$STATUS" "saving a request that still has the url"
+    assert_contains "3) url          https://z.example.com/a/b?c=1" "$OUT" "the menu shows its address"
+    assert_eq "https://z.example.com" "$(req_request_get "$o/old.get.json" host)" "writes the host"
+    assert_eq "/a/b?c=1" "$(req_request_get "$o/old.get.json" uri)" "and the uri"
+    assert_eq "" "$(req_request_get "$o/old.get.json" url)" "and drops the url"
+    assert_eq "d" "$(req_request_get "$o/old.get.json" description)" "the rest is kept"
+
     IN=$'1\nnew-name\n2\nput\n3\nhttp://y\n4\nhello\n5\nX-B=2\n-A\n\n6\nq=1\n\n7\nk=v\n\ns\n'; run req_wizard_edit "$f"
     assert_eq "0" "$STATUS" "edits and saves"
     n=$D/new-name.put.json
@@ -198,7 +216,8 @@ test_edit() {
     assert_eq "$n" "$REQ_LAST_FILE" "REQ_LAST_FILE points to the new file"
     assert_eq "new-name" "$(req_request_get "$n" name)" "name"
     assert_eq "PUT" "$(req_request_get "$n" method)" "method"
-    assert_eq "http://y" "$(req_request_get "$n" url)" "url"
+    assert_eq "http://y" "$(req_request_get "$n" host)" "the address typed is split: the host"
+    assert_eq "/" "$(req_request_get "$n" uri)" "and the uri, / when there is no path"
     assert_eq "hello" "$(req_request_get "$n" description)" "description"
     assert_eq '{"X-B":"2"}' "$(req_request_get "$n" headers)" "headers"
     assert_eq '{"q":"1"}' "$(req_request_get "$n" query)" "query"
@@ -217,7 +236,7 @@ test_edit() {
     IN=$'4\n-\ns\n'; run req_wizard_edit "$n"
     assert_eq "" "$(req_request_get "$n" description)" "- clears the description"
 
-    req_request_write "$D" taken PUT http://z >/dev/null
+    req_request_write "$D" taken PUT http://z / >/dev/null
     IN=$'1\ntaken\ns\nq\n'; run req_wizard_edit "$n"
     assert_contains "already exists" "$OUT" "a rename onto an existing file is refused"
     [[ -f $n ]]; assert_eq "0" "$?" "the original stays"
@@ -236,7 +255,7 @@ test_raw_data() {
     fresh raw
     local bin=$TMP/rawbin f
     mkdir -p "$bin"
-    req_request_write "$D" base POST http://x '{"raw_data":{"a":1}}' >/dev/null
+    req_request_write "$D" base POST http://x / '{"raw_data":{"a":1}}' >/dev/null
     f=$D/base.post.json
 
     assert_eq $'{\n  "a": 1\n}' "$(req_raw_text '{"a":1}')" "an object is shown indented"
@@ -280,7 +299,7 @@ test_raw_data() {
     assert_eq "null" "$(jq -c '.raw_data' "$f")" "an empty text removes raw_data"
 
     # A non-JSON Content-Type does not question free text.
-    req_request_write "$D" page POST http://x '{"headers":{"Content-Type":"text/html"}}' >/dev/null
+    req_request_write "$D" page POST http://x / '{"headers":{"Content-Type":"text/html"}}' >/dev/null
     # shellcheck disable=SC2016
     fake_editor "$bin/html-ed" 'printf "<p>hi</p>\n" >"$1"'
     VISUAL=$bin/html-ed
@@ -316,7 +335,7 @@ test_raw_data() {
 test_duplicate() {
     echo "wizard: duplicate request"
     fresh dup
-    req_request_write "$D" orig POST http://x '{"description":"d","parameters":{"a":"1"}}' >/dev/null
+    req_request_write "$D" orig POST http://x / '{"description":"d","parameters":{"a":"1"}}' >/dev/null
     f=$D/orig.post.json
     IN=$'copy-one\ns\n'; run req_wizard_duplicate "$f"
     assert_eq "0" "$STATUS" "duplicates and saves"
@@ -335,7 +354,7 @@ test_duplicate() {
     assert_contains "already exists" "$OUT" "a taken name is refused"
     [[ -f $D/copy-two.post.json ]]; assert_eq "0" "$?" "then asks again"
 
-    fresh dup2; req_request_write "$D" a GET http://x >/dev/null
+    fresh dup2; req_request_write "$D" a GET http://x / >/dev/null
     IN='<EOF>'; run req_wizard_duplicate "$D/a.get.json"; assert_eq "1" "$STATUS" "end of input cancels"
     printf '{x' >"$D/b.get.json"
     IN=$'x\n'; run req_wizard_duplicate "$D/b.get.json"; assert_eq "1" "$STATUS" "refuses to duplicate an invalid request"
@@ -363,7 +382,7 @@ test_rename_dir() {
     echo "wizard: rename directory"
     fresh rn
     mkdir -p "$D/api/v2" "$D/auth" "$D/taken"
-    req_request_write "$D/api" ping GET http://x >/dev/null
+    req_request_write "$D/api" ping GET http://x / >/dev/null
 
     IN=$'service\n'; run req_wizard_rename_dir "$D/api"
     assert_eq "0" "$STATUS" "renames a directory"
@@ -398,8 +417,8 @@ test_copy_dir() {
     echo "wizard: copy directory"
     fresh cp
     mkdir -p "$D/api/v2" "$D/auth"
-    req_request_write "$D/api" ping GET http://x >/dev/null
-    req_request_write "$D/api/v2" deep POST http://x/d '{"raw_data":{"a":1}}' >/dev/null
+    req_request_write "$D/api" ping GET http://x / >/dev/null
+    req_request_write "$D/api/v2" deep POST http://x /d '{"raw_data":{"a":1}}' >/dev/null
     ln -s ping.get.json "$D/api/link.json"
 
     IN=$'\n'; run req_wizard_copy_dir "$D/api"
@@ -438,8 +457,14 @@ test_copy_dir() {
 test_copy_request() {
     echo "wizard: copy request"
     fresh cr
-    req_request_write "$D" orig POST http://x/o '{"description":"d","headers":{"A":"1"},"raw_data":{"k":[1,2]}}' >/dev/null
+    req_request_write "$D" orig POST http://x /o '{"description":"d","headers":{"A":"1"},"raw_data":{"k":[1,2]}}' >/dev/null
     printf '{broken' >"$D/oops.get.json"
+
+    printf '{"name":"legacy","method":"GET","url":"http://q.example.com:81/x/y","headers":{"A":"1"}}\n' >"$D/legacy.get.json"
+    run req_wizard_copy_request "$D/legacy.get.json" "legacy-copy"
+    assert_eq "0" "$STATUS" "copies a request that still has the url"
+    assert_eq "http://q.example.com:81|/x/y|" "$(req_request_get "$D/legacy-copy.get.json" host)|$(req_request_get "$D/legacy-copy.get.json" uri)|$(req_request_get "$D/legacy-copy.get.json" url)" "as host and uri, with no url"
+    assert_eq '{"A":"1"}' "$(req_request_get "$D/legacy-copy.get.json" headers)" "and the other fields"
 
     IN=$'\n'; run req_wizard_copy_request "$D/orig.post.json"
     assert_eq "0" "$STATUS" "copies a request with the default name"
@@ -470,7 +495,7 @@ test_copy_request() {
 test_remove_request() {
     echo "wizard: remove request"
     fresh rm
-    req_request_write "$D" gone GET http://x >/dev/null
+    req_request_write "$D" gone GET http://x / >/dev/null
     printf '{broken' >"$D/oops.get.json"
 
     IN=$'\n'; run req_wizard_remove_request "$D/gone.get.json"
@@ -502,8 +527,8 @@ test_remove_dir() {
     fresh rd
     local ws=$D/ws out before
     mkdir -p "$ws/api/v2" "$ws/auth" "$D/outside/inner"
-    req_request_write "$ws/api" ping GET http://x >/dev/null
-    req_request_write "$ws/api/v2" deep GET http://x >/dev/null
+    req_request_write "$ws/api" ping GET http://x / >/dev/null
+    req_request_write "$ws/api/v2" deep GET http://x / >/dev/null
     printf 'keep' >"$D/outside/precious.txt"
 
     IN=$'\n'; run req_wizard_remove_dir "$ws/api" "$ws"
@@ -565,7 +590,35 @@ test_remove_dir() {
     assert_contains "workspace not found" "$OUT" "with a message"
 }
 
+# split_is <url> <host> <uri> <message> - req_split_address on <url> gives that host and that uri.
+split_is() {
+    req_split_address "$1"
+    assert_eq "$2|$3" "$REQ_ADDR_HOST|$REQ_ADDR_URI" "$4"
+}
+
+# shellcheck disable=SC2016  # a ${key} in single quotes is the text a user types, not an expansion
+test_split_address() {
+    echo "wizard: splitting an address into host and uri"
+    split_is "http://x/users" "http://x" "/users" "the host is the scheme and the authority"
+    split_is "https://api.example.com/v1/users/7" "https://api.example.com" "/v1/users/7" "the path keeps every segment"
+    split_is "http://x" "http://x" "/" "with no path the uri is /"
+    split_is "http://x/" "http://x" "/" "a lone slash is the uri"
+    split_is "http://127.0.0.1:8080/a/b" "http://127.0.0.1:8080" "/a/b" "a port stays in the host"
+    split_is "http://user:pw@x/a" "http://user:pw@x" "/a" "so does user information"
+    split_is "http://x/a?b=1&c=2" "http://x" "/a?b=1&c=2" "a query stays in the uri"
+    split_is "http://x?b=1" "http://x" "/?b=1" "a query with no path gets a slash"
+    split_is "http://x#top" "http://x" "/#top" "so does a fragment"
+    split_is "http://x/a?u=http://y/b" "http://x" "/a?u=http://y/b" "a :// later in the uri is not the scheme"
+    split_is "localhost:8080/ping" "localhost:8080" "/ping" "with no scheme the host is up to the first slash"
+    split_is 'http://${host}/users' 'http://${host}' "/users" "a placeholder in the host"
+    split_is '${base}/users/${id}' '${base}' "/users/\${id}" "a host kept in a variable, with a placeholder in the uri"
+    split_is '${base}' '${base}' "/" "a host that is only a variable"
+    split_is "/users" "" "/users" "with nothing before the path the host is empty (the writer refuses it)"
+    split_is "" "" "/" "an empty text gives an empty host and /"
+}
+
 test_ask_name
+test_split_address
 test_pairs_and_presets
 test_new
 test_edit

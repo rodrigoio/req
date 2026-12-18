@@ -236,29 +236,30 @@ req_request_check() {
 }
 
 req_request_template() {
-    jq -n --arg name "$1" --arg method "${2^^}" --arg url "$3" '{
-        name: $name, method: $method, url: $url, description: "",
+    jq -n --arg name "$1" --arg method "${2^^}" --arg host "$3" --arg uri "$4" '{
+        name: $name, method: $method, host: $host, uri: $uri, description: "",
         headers: {}, query: {}, parameters: {}
     }'
 }
 
-# req_request_write <directory> <name> <method> <url> [json] - writes the request atomically and prints its
-# path. [json] carries the optional fields; name, method and url come from the arguments and win. Nothing is
-# written when the result fails validation.
+# req_request_write <directory> <name> <method> <host> <uri> [json] - writes the request atomically and prints
+# its path. [json] carries the optional fields; name, method, host and uri come from the arguments and win. Nothing
+# is written when the result fails validation.
 req_request_write() {
-    local dir=$1 name=$2 method=$3 url=$4 json=${5-} target tmp problems line
+    local dir=$1 name=$2 method=$3 host=$4 uri=$5 json=${6-} target tmp problems line
     req_valid_name "$name" || {
         req_err "invalid name: \"$name\" (use a slug: lowercase letters, digits and hyphens)"; return 1; }
     req_valid_method "$method" || {
         req_err "invalid method: \"$method\" (use ${REQ_METHODS[*]})"; return 1; }
-    [[ -n $url ]] || { req_err "the url is required"; return 1; }
+    [[ -n $host ]] || { req_err "the host is required"; return 1; }
+    [[ -n $uri ]] || { req_err "the uri is required"; return 1; }
     [[ -d $dir ]] || { req_err "directory does not exist: $dir"; return 1; }
 
-    [[ -n $json ]] || json=$(req_request_template "$name" "$method" "$url")
+    [[ -n $json ]] || json=$(req_request_template "$name" "$method" "$host" "$uri")
     target=$dir/$(req_request_filename "$name" "$method")
     tmp=$(mktemp "$dir/.req.XXXXXX") || { req_err "cannot write to $dir"; return 1; }
-    if ! jq --arg name "$name" --arg method "${method^^}" --arg url "$url" \
-            '{name: $name, method: $method, url: $url} + del(.name, .method, .url)' <<<"$json" >"$tmp" 2>/dev/null; then
+    if ! jq --arg name "$name" --arg method "${method^^}" --arg host "$host" --arg uri "$uri" \
+            '{name: $name, method: $method, host: $host, uri: $uri} + del(.name, .method, .host, .uri)' <<<"$json" >"$tmp" 2>/dev/null; then
         rm -f "$tmp"
         req_err "the JSON of request \"$name\" is invalid; nothing was written"
         return 1

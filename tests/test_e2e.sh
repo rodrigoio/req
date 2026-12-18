@@ -52,7 +52,7 @@ test_flow() {
 
     # 3. the request gets placeholders (what :e would do in an editor)
     # shellcheck disable=SC2016  # the placeholders are jq strings on purpose
-    jq '.url="${base}/echo" | .headers={"X-Test":"${tok}"} | .raw_data={"user":"${tok}"}' \
+    jq '.host="${base}" | .uri="/echo" | .headers={"X-Test":"${tok}"} | .raw_data={"user":"${tok}"}' \
         "$work/login.post.json" >"$work/login.tmp" && mv "$work/login.tmp" "$work/login.post.json"
     printf 'base=http://127.0.0.1:%s\ntok=from-vars\n' "$port" >"$state/env/default/vars"
     mkdir -p "$state/env/dev"; printf 'base=http://127.0.0.1:%s\ntok=from-dev\n' "$port" >"$state/env/dev/vars"

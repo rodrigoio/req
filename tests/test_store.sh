@@ -40,16 +40,18 @@ test_write_read() {
     echo "store: writing and reading"
     local d=$TMP/w out v
     mkdir -p "$d"
-    out=$(req_request_write "$d" users GET http://x/users)
+    out=$(req_request_write "$d" users GET http://x /users)
     assert_eq "$d/users.get.json" "$out" "returns the created path"
     assert_eq "0" "$(check_out "$d/users.get.json"; echo $?)" "generated request is valid"
     assert_eq "GET" "$(req_request_get "$d/users.get.json" method)" "reads method"
     assert_eq "users" "$(req_request_get "$d/users.get.json" name)" "reads name"
-    assert_eq "http://x/users" "$(req_request_get "$d/users.get.json" url)" "reads url"
+    assert_eq "http://x" "$(req_request_get "$d/users.get.json" host)" "reads host"
+    assert_eq "/users" "$(req_request_get "$d/users.get.json" uri)" "reads uri"
+    assert_eq "" "$(req_request_get "$d/users.get.json" url)" "and a new request has no url"
     assert_eq "" "$(req_request_get "$d/users.get.json" description)" "empty description"
     assert_eq "{}" "$(req_request_get "$d/users.get.json" headers)" "empty headers"
 
-    req_request_write "$d" create-user patch http://x/u \
+    req_request_write "$d" create-user patch http://x /u \
         '{"description":"updates","headers":{"Content-Type":"application/json","X-N":5},"parameters":{"a":1,"b":true}}' >/dev/null
     assert_eq "PATCH" "$(req_request_get "$d/create-user.patch.json" method)" "method normalized to uppercase"
     assert_eq "updates" "$(req_request_get "$d/create-user.patch.json" description)" "writes description"
@@ -57,28 +59,34 @@ test_write_read() {
     assert_eq '{"a":1,"b":true}' "$(req_request_get "$d/create-user.patch.json" parameters)" "writes parameters"
     assert_eq "" "$(compgen -G "$d/.req.*")" "no temporary files left"
 
-    req_request_write "$d" ordered PUT http://x '{"parameters":{"a":"1"},"description":"d"}' >/dev/null
-    assert_eq '["name","method","url"]' "$(jq -c 'keys_unsorted[0:3]' "$d/ordered.put.json")" "name, method and url come first in the file"
-    out=$(req_request_write "$d" x GET http://x '{"name":"other","url":"http://other"}' 2>&1)
-    assert_eq "http://x" "$(req_request_get "$d/x.get.json" url)" "arguments win over the json"
+    req_request_write "$d" ordered PUT http://x / '{"parameters":{"a":"1"},"description":"d"}' >/dev/null
+    assert_eq '["name","method","host","uri"]' "$(jq -c 'keys_unsorted[0:4]' "$d/ordered.put.json")" "name, method, host and uri come first in the file"
+    out=$(req_request_write "$d" x GET http://x /x '{"name":"other","host":"http://other","uri":"/other"}' 2>&1)
+    assert_eq "http://x" "$(req_request_get "$d/x.get.json" host)" "arguments win over the json: the host"
+    assert_eq "/x" "$(req_request_get "$d/x.get.json" uri)" "and the uri"
     assert_eq "x" "$(req_request_get "$d/x.get.json" name)" "name follows the argument"
 
-    out=$(req_request_write "$d" bad GET http://x '{oops' 2>&1); assert_eq "1" "$?" "invalid JSON is not written"
+    out=$(req_request_write "$d" bad GET http://x / '{oops' 2>&1); assert_eq "1" "$?" "invalid JSON is not written"
     assert_contains "invalid" "$out" "error says the JSON is invalid"
     [[ ! -e $d/bad.get.json ]]; assert_eq "0" "$?" "file was not created"
 
-    out=$(req_request_write "$d" bad2 GET http://x '{"headers":{"X":[1]}}' 2>&1)
+    out=$(req_request_write "$d" bad2 GET http://x / '{"headers":{"X":[1]}}' 2>&1)
     assert_eq "1" "$?" "a wrong type is not written"
     assert_contains "header \"X\"" "$out" "error names the header"
     [[ ! -e $d/bad2.get.json ]]; assert_eq "0" "$?" "invalid file was not created"
     assert_eq "" "$(compgen -G "$d/.req.*")" "no temporary files after a failure"
 
-    out=$(req_request_write "$d" "My Name" GET http://x 2>&1);  assert_eq "1" "$?" "a name outside the slug format is refused"
+    out=$(req_request_write "$d" "My Name" GET http://x / 2>&1);  assert_eq "1" "$?" "a name outside the slug format is refused"
     assert_contains "slug" "$out" "error mentions the slug"
-    req_request_write "$d" x HEAD http://x >/dev/null 2>&1;     assert_eq "1" "$?" "an invalid method is refused"
-    out=$(req_request_write "$d" x GET "" 2>&1);                assert_eq "1" "$?" "an empty url is refused"
-    assert_contains "url" "$out" "error mentions the url"
-    req_request_write "$TMP/missing" x GET http://x >/dev/null 2>&1; assert_eq "1" "$?" "a missing directory is refused"
+    req_request_write "$d" x HEAD http://x / >/dev/null 2>&1;     assert_eq "1" "$?" "an invalid method is refused"
+    out=$(req_request_write "$d" nope GET "" /x 2>&1);             assert_eq "1" "$?" "an empty host is refused"
+    assert_contains "host is required" "$out" "error mentions the host"
+    out=$(req_request_write "$d" nope GET http://x "" 2>&1);       assert_eq "1" "$?" "an empty uri is refused"
+    assert_contains "uri is required" "$out" "error mentions the uri"
+    out=$(req_request_write "$d" nope GET http://x users 2>&1);    assert_eq "1" "$?" "a uri without the leading slash is refused"
+    assert_contains 'must start with "/"' "$out" "error says how it must start"
+    [[ ! -e $d/nope.get.json ]]; assert_eq "0" "$?" "and nothing was written for the refused ones"
+    req_request_write "$TMP/missing" x GET http://x / >/dev/null 2>&1; assert_eq "1" "$?" "a missing directory is refused"
 }
 
 test_invalid_manual() {
@@ -249,10 +257,10 @@ test_list() {
     : >"$d/readme.md"
     printf '{}\n' >"$d/notes.json"
     printf '{}\n' >"$d/Upper.get.json"
-    req_request_write "$d" beta POST http://x >/dev/null
-    req_request_write "$d" alpha GET http://x >/dev/null
-    req_request_write "$d" alpha DELETE http://x >/dev/null
-    req_request_write "$d" alpha PATCH http://x >/dev/null
+    req_request_write "$d" beta POST http://x / >/dev/null
+    req_request_write "$d" alpha GET http://x / >/dev/null
+    req_request_write "$d" alpha DELETE http://x / >/dev/null
+    req_request_write "$d" alpha PATCH http://x / >/dev/null
     out=$(req_list_dir "$d")
     assert_eq "$(printf 'd\talpha-dir\t%s/alpha-dir\nd\tzeta\t%s/zeta\nr\talpha\tDELETE\t%s/alpha.delete.json\nr\talpha\tGET\t%s/alpha.get.json\nr\talpha\tPATCH\t%s/alpha.patch.json\nr\tbeta\tPOST\t%s/beta.post.json' "$d" "$d" "$d" "$d" "$d" "$d")" \
         "$out" "directories first, then requests, sorted; ignores hidden and non-matching files"

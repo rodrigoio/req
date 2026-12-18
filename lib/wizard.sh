@@ -47,6 +47,22 @@ req_ask_url() {
     done
 }
 
+# shellcheck disable=SC2034  # REQ_ADDR_HOST and REQ_ADDR_URI are read by the callers
+# req_split_address <url> - splits an address typed as one text into REQ_ADDR_HOST and REQ_ADDR_URI (no subshell).
+# The host is what comes before the path: the scheme, if there is "://", and the authority up to the first "/",
+# "?" or "#"; the uri is the rest, with a "/" put before it when it starts with "?" or "#", and "/" alone when
+# there is nothing after the host. A ${key} placeholder has no "/" in it, so a host kept in a variable splits too.
+req_split_address() {
+    local url=$1 head="" rest=$1 auth
+    if [[ $url == *"://"* ]]; then head=${url%%://*}://; rest=${url#*://}; fi
+    auth=${rest%%[/?#]*}
+    REQ_ADDR_HOST=$head$auth
+    REQ_ADDR_URI=${rest#"$auth"}
+    [[ -n $REQ_ADDR_URI ]] || REQ_ADDR_URI=/
+    [[ $REQ_ADDR_URI == /* ]] || REQ_ADDR_URI=/$REQ_ADDR_URI
+    return 0
+}
+
 req_preset_headers() {
     local ct
     case $1 in
@@ -152,7 +168,7 @@ req_ask_raw_data() {
 }
 
 req_wizard_new() {
-    local dir=$1 name method url desc="" headers="{}" query="{}" params="{}" raw="" json target
+    local dir=$1 name method host uri desc="" headers="{}" query="{}" params="{}" raw="" json target
     req_ask_name "" || { req_cancelled; return 1; }
     name=$REQ_REPLY
     req_ask_method GET || { req_cancelled; return 1; }
@@ -160,7 +176,7 @@ req_wizard_new() {
     target=$dir/$(req_request_filename "$name" "$method")
     [[ ! -e $target ]] || { req_err "$target already exists"; return 1; }
     req_ask_url "" || { req_cancelled; return 1; }
-    url=$REQ_REPLY
+    req_split_address "$REQ_REPLY"; host=$REQ_ADDR_HOST; uri=$REQ_ADDR_URI
 
     if req_confirm "Add optional fields (description, headers, query, parameters)?" n; then
         req_prompt "Description" "" && desc=$REQ_REPLY
@@ -187,16 +203,16 @@ req_wizard_new() {
         --arg r "$raw" \
         '{description: $d, headers: $h, query: $q, parameters: $p}
          + (if $r == "" then {} else {raw_data: ($r | fromjson)} end)')
-    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$url" "$json") || return 1
+    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$json") || return 1
     printf 'Created %s\n' "$REQ_LAST_FILE"
 }
 
 req_edit_show() {
-    jq -r '
+    jq -r "$REQ_JQ_ADDRESS"'
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
-        "  3) url          \(.url)",
+        "  3) url          \(address)",
         "  4) description  \(.description // "")",
         "  5) headers      \((.headers // {}) | count)",
         "  6) query        \((.query // {}) | count)",
@@ -210,11 +226,15 @@ req_edit_show() {
 # req_wizard_edit <file> - field menu for a request; changing the name or the method renames the file.
 # Status 0 after saving, 1 when cancelled.
 req_wizard_edit() {
-    local file=$1 dir json name method url target fields newfile cur ask
+    local file=$1 dir json name method host uri target fields newfile cur ask
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
     json=$(<"$file")
+    if jq -e 'has("url")' >/dev/null <<<"$json"; then       # a request that still has the url: split it
+        req_split_address "$(jq -r .url <<<"$json")"
+        json=$(jq -c --arg h "$REQ_ADDR_HOST" --arg u "$REQ_ADDR_URI" 'del(.url) | .host = $h | .uri = $u' <<<"$json")
+    fi
 
     while :; do
         printf 'Editing %s\n' "${file##*/}"
@@ -225,8 +245,9 @@ req_wizard_edit() {
                    json=$(jq -c --arg v "$REQ_REPLY" '.name = $v' <<<"$json") ;;
             2) req_ask_method "$(jq -r .method <<<"$json")" &&
                    json=$(jq -c --arg v "$REQ_REPLY" '.method = $v' <<<"$json") ;;
-            3) req_ask_url "$(jq -r .url <<<"$json")" &&
-                   json=$(jq -c --arg v "$REQ_REPLY" '.url = $v' <<<"$json") ;;
+            3) req_ask_url "$(jq -r "$REQ_JQ_ADDRESS"' address' <<<"$json")" && {
+                   req_split_address "$REQ_REPLY"
+                   json=$(jq -c --arg h "$REQ_ADDR_HOST" --arg u "$REQ_ADDR_URI" '.host = $h | .uri = $u' <<<"$json"); } ;;
             4) cur=$(jq -r '.description // ""' <<<"$json")
                if req_prompt "Description (- clears)" "$cur"; then
                    [[ $REQ_REPLY == - ]] && REQ_REPLY=""
@@ -253,14 +274,14 @@ req_wizard_edit() {
                fi ;;
             s|save)
                 name=$(jq -r .name <<<"$json"); method=$(jq -r '.method | ascii_upcase' <<<"$json")
-                url=$(jq -r .url <<<"$json")
+                host=$(jq -r .host <<<"$json"); uri=$(jq -r .uri <<<"$json")
                 target=$dir/$(req_request_filename "$name" "$method")
                 if [[ $target != "$file" && -e $target ]]; then
                     req_err "$target already exists"
                     continue
                 fi
-                fields=$(jq -c 'del(.name, .method, .url)' <<<"$json")
-                newfile=$(req_request_write "$dir" "$name" "$method" "$url" "$fields") || continue
+                fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
+                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || continue
                 [[ $newfile == "$file" ]] || rm -f "$file"
                 REQ_LAST_FILE=$newfile
                 printf 'Saved %s\n' "$newfile"
@@ -274,14 +295,17 @@ req_wizard_edit() {
 # req_wizard_copy_request <file> [name] - copies a request under a new name, asked for
 # (default <name>-copy) unless given; no edit follows. REQ_LAST_FILE is the copy.
 req_wizard_copy_request() {
-    local file=$1 name=${2-} dir oname method url fields target
+    local file=$1 name=${2-} dir oname method host uri fields target
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot copy an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
     oname=$(req_request_get "$file" name)
     method=$(req_request_get "$file" method); method=${method^^}
-    url=$(req_request_get "$file" url)
-    fields=$(jq -c 'del(.name, .method, .url)' "$file")
+    host=$(req_request_get "$file" host); uri=$(req_request_get "$file" uri)
+    if [[ -z $host ]]; then                                  # a request that still has the url: split it
+        req_split_address "$(req_request_get "$file" url)"; host=$REQ_ADDR_HOST; uri=$REQ_ADDR_URI
+    fi
+    fields=$(jq -c 'del(.name, .method, .url, .host, .uri)' "$file")
 
     if [[ -z $name ]]; then
         while :; do
@@ -297,7 +321,7 @@ req_wizard_copy_request() {
         target=$dir/$(req_request_filename "$name" "$method")
         [[ ! -e $target ]] || { req_err "$target already exists"; return 1; }
     fi
-    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$url" "$fields") || return 1
+    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || return 1
     printf 'Created %s\n' "$REQ_LAST_FILE"
 }
 
