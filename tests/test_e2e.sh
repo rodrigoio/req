@@ -450,13 +450,13 @@ test_headers() {
     out=$($REQ run "$file" 2>&1)
     assert_contains '"x_test": "Bearer from-vars"' "$out" "the header reaches the server with the value of the variable"
 
-    # 3. :e, field 5: a key=value line adds a header and the others stay; key: value is refused and changes nothing
+    # 3. :e, field 6: a key=value line adds a header and the others stay; key: value is refused and changes nothing
     # shellcheck disable=SC2016  # a placeholder, literal text
-    out=$(menu "$(cmd e)" "5"$'\r' 'X-Extra=${tok}'$'\r' $'\r' "s"$'\r' "$(cmd q)")
+    out=$(menu "$(cmd e)" "6"$'\r' 'X-Extra=${tok}'$'\r' $'\r' "s"$'\r' "$(cmd q)")
     assert_contains "saved ping.get.json" "$out" ":e saves the request"
     # shellcheck disable=SC2016  # a placeholder, literal text
     assert_eq '{"X-Test":"Bearer ${tok}","X-Extra":"${tok}"}' "$(jq -c .headers "$file")" "the new header joins the old one"
-    out=$(menu "$(cmd e)" "5"$'\r' 'X-Bad: 1'$'\r' $'\r' "q"$'\r' "$(cmd q)")
+    out=$(menu "$(cmd e)" "6"$'\r' 'X-Bad: 1'$'\r' $'\r' "q"$'\r' "$(cmd q)")
     assert_contains "expected key=value" "$out" ":e refuses key: value too"
     assert_eq "2" "$(jq '.headers | length' "$file")" "and the headers stay as they were"
 

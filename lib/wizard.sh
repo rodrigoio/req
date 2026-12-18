@@ -40,14 +40,6 @@ req_ask_method() {
     done
 }
 
-req_ask_url() {
-    while :; do
-        req_prompt "URL" "${1-}" || return 1
-        [[ -n $REQ_REPLY ]] && return 0
-        req_err "the url is required"
-    done
-}
-
 # req_ask_host <default> - asks for the host of a request: the scheme, the authority and an optional base path
 # (https://api.example.com/v1), or a ${key}. It is required, so an empty answer is asked again. The caller gives the
 # default: :n gives REQ_LAST_HOST (the host is edited once and the uri often, so the next request offers the last
@@ -243,12 +235,13 @@ req_edit_show() {
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
-        "  3) url          \(address)",
-        "  4) description  \(.description // "")",
-        "  5) headers      \((.headers // {}) | count)",
-        "  6) query        \((.query // {}) | count)",
-        "  7) parameters   \((.parameters // {}) | count)",
-        "  8) raw data     \(.raw_data // "" | if . == "" then "none"
+        "  3) host         \(.host // "")",
+        "  4) uri          \(.uri // "")",
+        "  5) description  \(.description // "")",
+        "  6) headers      \((.headers // {}) | count)",
+        "  7) query        \((.query // {}) | count)",
+        "  8) parameters   \((.parameters // {}) | count)",
+        "  9) raw data     \(.raw_data // "" | if . == "" then "none"
                               elif type == "string" then "text, \(length) chars"
                               elif type == "array" then "JSON list, \(length) items"
                               else "JSON object, \(length) keys" end)"' <<<"$1"
@@ -270,27 +263,28 @@ req_wizard_edit() {
     while :; do
         printf 'Editing %s\n' "${file##*/}"
         req_edit_show "$json"
-        req_prompt "Field to edit (1-8), s to save, q to cancel" "" || { req_cancelled; return 1; }
+        req_prompt "Field to edit (1-9), s to save, q to cancel" "" || { req_cancelled; return 1; }
         case ${REQ_REPLY,,} in
             1) req_ask_name "$(jq -r .name <<<"$json")" &&
                    json=$(jq -c --arg v "$REQ_REPLY" '.name = $v' <<<"$json") ;;
             2) req_ask_method "$(jq -r .method <<<"$json")" &&
                    json=$(jq -c --arg v "$REQ_REPLY" '.method = $v' <<<"$json") ;;
-            3) req_ask_url "$(jq -r "$REQ_JQ_ADDRESS"' address' <<<"$json")" && {
-                   req_split_address "$REQ_REPLY"
-                   json=$(jq -c --arg h "$REQ_ADDR_HOST" --arg u "$REQ_ADDR_URI" '.host = $h | .uri = $u' <<<"$json"); } ;;
-            4) cur=$(jq -r '.description // ""' <<<"$json")
+            3) req_ask_host "$(jq -r '.host // ""' <<<"$json")" &&
+                   json=$(jq -c --arg v "$REQ_REPLY" '.host = $v' <<<"$json") ;;
+            4) req_ask_uri "$(jq -r '.uri // ""' <<<"$json")" &&
+                   json=$(jq -c --arg v "$REQ_REPLY" '.uri = $v' <<<"$json") ;;
+            5) cur=$(jq -r '.description // ""' <<<"$json")
                if req_prompt "Description (- clears)" "$cur"; then
                    [[ $REQ_REPLY == - ]] && REQ_REPLY=""
                    json=$(jq -c --arg v "$REQ_REPLY" '.description = $v' <<<"$json")
                fi ;;
-            5) req_ask_pairs "Headers" "$(jq -c '.headers // {}' <<<"$json")" &&
+            6) req_ask_pairs "Headers" "$(jq -c '.headers // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.headers = $v' <<<"$json") ;;
-            6) req_ask_pairs "Query" "$(jq -c '.query // {}' <<<"$json")" &&
+            7) req_ask_pairs "Query" "$(jq -c '.query // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.query = $v' <<<"$json") ;;
-            7) req_ask_pairs "Parameters" "$(jq -c '.parameters // {}' <<<"$json")" &&
+            8) req_ask_pairs "Parameters" "$(jq -c '.parameters // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.parameters = $v' <<<"$json") ;;
-            8) cur=$(jq -c '.raw_data // ""' <<<"$json")
+            9) cur=$(jq -c '.raw_data // ""' <<<"$json")
                [[ $cur == '""' ]] && cur=""
                # Free text is not questioned when the request declares a non-JSON Content-Type.
                ask=$(jq -r '[(.headers // {}) | to_entries[] | select(.key | ascii_downcase == "content-type")
@@ -315,10 +309,11 @@ req_wizard_edit() {
                 newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || continue
                 [[ $newfile == "$file" ]] || rm -f "$file"
                 REQ_LAST_FILE=$newfile
+                REQ_LAST_HOST=$host
                 printf 'Saved %s\n' "$newfile"
                 return 0 ;;
             q|quit|cancel) req_cancelled; return 1 ;;
-            *) req_err "choose 1-8, s or q" ;;
+            *) req_err "choose 1-9, s or q" ;;
         esac
     done
 }
