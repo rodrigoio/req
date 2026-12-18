@@ -5,7 +5,7 @@
 #   {"name": "list-users", "method": "GET", "host": "https://api", "uri": "/users",
 #    "description": "...", "headers": {}, "query": {}, "parameters": {}, "raw_data": ...}
 # `name` (a slug, identical to the file name and the label in the menu), `method` and the address are required (the
-# address is `host` and `uri`; a request that still has a single `url` is accepted until it goes away); the other
+# address is `host` and `uri`; the old single `url` is refused, with the pointer); the other
 # fields are optional (all of them are in REQ_SCHEMA_JQ). headers, query and parameters hold simple values; raw_data is
 # the raw body: an object or list (JSON) or a string. An unknown field or a wrong type invalidates the request; the
 # file is never changed, the error is only reported.
@@ -28,14 +28,12 @@ def leaves($p):
 # jq definition shared by the request preparation and the display: the address of a request, on the request
 # object. It is "host" and "uri" joined (one "/" at the junction when the host ends with one and the uri starts
 # with one; the slashes of a "://" are not the host's own, so a host that is only a scheme is left as it is and
-# the address check names it), or the "url" of a request that still has it. The only place where the two are joined.
+# the address check names it). The only place where the two are joined.
 # shellcheck disable=SC2016  # a jq program: the $variables are jq's, not the shell's
 REQ_JQ_ADDRESS='
 def address:
     (.uri // "") as $u
-    | if has("host") then
-        ((.host // "") | if endswith("/") and (endswith("://") | not) and ($u | startswith("/")) then rtrimstr("/") else . end) + $u
-      else (.url // "") end;
+    | ((.host // "") | if endswith("/") and (endswith("://") | not) and ($u | startswith("/")) then rtrimstr("/") else . end) + $u;
 '
 
 # The content checks (independent of the file name): prints one problem per line.
@@ -47,27 +45,26 @@ def check_map($lbl; $item):
     if type != "object" then "field \"\($lbl)\" must be an object"
     else to_entries[] | select((.value | scalar) | not)
          | "\($item) \"\(.key)\": the value must be a string, number or boolean" end;
-["name", "method", "url", "host", "uri", "description", "headers", "query", "parameters", "raw_data", "timeout", "follow_redirects", "insecure", "files"] as $allowed
+["name", "method", "host", "uri", "description", "headers", "query", "parameters", "raw_data", "timeout", "follow_redirects", "insecure", "files"] as $allowed
 | if type != "object" then "the root must be an object"
   else
     (keys[] | select(. as $k | $allowed | index($k) | not)
         | if . == "data_parameter" then "field \"data_parameter\" was renamed to \"parameters\""
           elif . == "data_string" then "field \"data_string\" was renamed to \"raw_data\""
+          elif . == "url" then "field \"url\" was split into \"host\" and \"uri\" (for \"https://api.example.com/users\": \"host\": \"https://api.example.com\", \"uri\": \"/users\")"
           else "unknown field \"\(.)\" (allowed: \($allowed | join(", ")))" end),
     (if (.name | type) != "string" then "field \"name\" is required (string)"
      elif (.name | test("^[a-z0-9]+(-[a-z0-9]+)*$") | not)
          then "field \"name\" must be a slug: lowercase letters, digits and hyphens (e.g. list-users)"
      else empty end),
     (if (.method | type) != "string" then "field \"method\" is required (string)" else empty end),
-    (if has("host") or has("uri") then
-        (if has("url") then "field \"url\" cannot be used with \"host\" and \"uri\"" else empty end),
+    (if has("url") and (has("host") | not) and (has("uri") | not) then empty    # the pointer above says it all
+     else
         (if (.host | type) != "string" or .host == "" then "field \"host\" is required (string)" else empty end),
         (if (.uri | type) != "string" or .uri == "" then "field \"uri\" is required (string)"
          elif ((.uri | startswith("/") or startswith("${")) | not)
              then "field \"uri\" must start with \"/\" (the path of the request, such as /users)"
          else empty end)
-     else
-        (if (.url | type) != "string" or .url == "" then "field \"url\" is required (string)" else empty end)
      end),
     (if has("description") and (.description | type) != "string"
          then "field \"description\" must be a string" else empty end),
@@ -148,7 +145,7 @@ REQ_CHECK_JQ='
 # Request fields for display, as "tag NUL value NUL" records.
 # shellcheck disable=SC2016  # a jq program: the $variables are jq's, not the shell's
 REQ_FIELDS_JQ=$REQ_JQ_LEAVES$REQ_JQ_ADDRESS'
-(["name", (.name // "")], ["method", (.method // "")], ["url", (.url // "")],
+(["name", (.name // "")], ["method", (.method // "")],
  ["host", (.host // "")], ["uri", (.uri // "")], ["addr", address],
  ["description", (.description // "")],
  ((.headers // {})        | to_entries[] | ["h", "\(.key): \(.value)"]),
@@ -160,25 +157,24 @@ REQ_FIELDS_JQ=$REQ_JQ_LEAVES$REQ_JQ_ADDRESS'
     else ["rawjson", ($r | tojson)] end))
 | .[] | (., "\u0000")'
 
-REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_URL=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
+REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
 REQ_F_HEADERS=(); REQ_F_QUERY=(); REQ_F_PARAMS=()
 REQ_F_RAW=""        # raw_data as text: indented JSON for an object or list, else the string
 REQ_F_RAW_SET=0     # 1 when the request has a non-empty raw_data
 
 # shellcheck disable=SC2034  # REQ_F_* are read by nav.sh
 # req_request_fields <file> - reads an already validated request in one jq call into REQ_F_NAME,
-# REQ_F_METHOD, REQ_F_URL, REQ_F_HOST, REQ_F_URI, REQ_F_ADDR (the address: host and uri joined, or the url),
+# REQ_F_METHOD, REQ_F_HOST, REQ_F_URI, REQ_F_ADDR (the address: host and uri joined),
 # REQ_F_DESC, the arrays REQ_F_HEADERS ("key: value"), REQ_F_QUERY and REQ_F_PARAMS ("key=value"), and REQ_F_RAW
 # plus REQ_F_RAW_SET for raw_data.
 req_request_fields() {
     local tag val
-    REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_URL=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
+    REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
     REQ_F_HEADERS=(); REQ_F_QUERY=(); REQ_F_PARAMS=(); REQ_F_RAW=""; REQ_F_RAW_SET=0
     while IFS= read -r -d '' tag && IFS= read -r -d '' val; do
         case $tag in
             name)        REQ_F_NAME=$val ;;
             method)      REQ_F_METHOD=${val^^} ;;
-            url)         REQ_F_URL=$val ;;
             host)        REQ_F_HOST=$val ;;
             uri)         REQ_F_URI=$val ;;
             addr)        REQ_F_ADDR=$val ;;

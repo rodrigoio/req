@@ -217,17 +217,14 @@ test_edit() {
     IN=$'10\nq\n'; run req_wizard_edit "$f"
     assert_contains "choose 1-9, s or q" "$OUT" "an invalid choice is explained"
 
-    local o=$TMP/oldurl
+    local o=$TMP/oldurl before
     mkdir -p "$o"
     printf '{"name":"old","method":"GET","url":"https://z.example.com/a/b?c=1","description":"d"}\n' >"$o/old.get.json"
+    before=$(<"$o/old.get.json")
     IN=$'s\n'; run req_wizard_edit "$o/old.get.json"
-    assert_eq "0" "$STATUS" "saving a request that still has the url"
-    assert_contains "3) host         https://z.example.com" "$OUT" "the menu shows its host"
-    assert_contains "4) uri          /a/b?c=1" "$OUT" "and its uri"
-    assert_eq "https://z.example.com" "$(req_request_get "$o/old.get.json" host)" "writes the host"
-    assert_eq "/a/b?c=1" "$(req_request_get "$o/old.get.json" uri)" "and the uri"
-    assert_eq "" "$(req_request_get "$o/old.get.json" url)" "and drops the url"
-    assert_eq "d" "$(req_request_get "$o/old.get.json" description)" "the rest is kept"
+    assert_eq "1" "$STATUS" "a request with the old url is not opened"
+    assert_contains "cannot edit an invalid request, fix the file first: $o/old.get.json" "$OUT" "and the message says where it is"
+    assert_eq "$before" "$(<"$o/old.get.json")" "the file is not changed"
 
     IN=$'1\nnew-name\n2\nput\n3\nhttp://y\n4\n/z\n5\nhello\n6\nX-B=2\n-A\n\n7\nq=1\n\n8\nk=v\n\ns\n'; run req_wizard_edit "$f"
     assert_eq "0" "$STATUS" "edits and saves"
@@ -502,11 +499,11 @@ test_copy_request() {
     req_request_write "$D" orig POST http://x /o '{"description":"d","headers":{"A":"1"},"raw_data":{"k":[1,2]}}' >/dev/null
     printf '{broken' >"$D/oops.get.json"
 
-    printf '{"name":"legacy","method":"GET","url":"http://q.example.com:81/x/y","headers":{"A":"1"}}\n' >"$D/legacy.get.json"
+    printf '{"name":"legacy","method":"GET","url":"http://q.example.com:81/x/y"}\n' >"$D/legacy.get.json"
     run req_wizard_copy_request "$D/legacy.get.json" "legacy-copy"
-    assert_eq "0" "$STATUS" "copies a request that still has the url"
-    assert_eq "http://q.example.com:81|/x/y|" "$(req_request_get "$D/legacy-copy.get.json" host)|$(req_request_get "$D/legacy-copy.get.json" uri)|$(req_request_get "$D/legacy-copy.get.json" url)" "as host and uri, with no url"
-    assert_eq '{"A":"1"}' "$(req_request_get "$D/legacy-copy.get.json" headers)" "and the other fields"
+    assert_eq "1" "$STATUS" "a request with the old url is not copied"
+    assert_contains "fix the file first: $D/legacy.get.json" "$OUT" "and the message says where it is"
+    [[ ! -e $D/legacy-copy.get.json ]]; assert_eq "0" "$?" "nothing was made"
 
     IN=$'\n'; run req_wizard_copy_request "$D/orig.post.json"
     assert_eq "0" "$STATUS" "copies a request with the default name"
@@ -633,33 +630,6 @@ test_remove_dir() {
     assert_contains "workspace not found" "$OUT" "with a message"
 }
 
-# split_is <url> <host> <uri> <message> - req_split_address on <url> gives that host and that uri.
-split_is() {
-    req_split_address "$1"
-    assert_eq "$2|$3" "$REQ_ADDR_HOST|$REQ_ADDR_URI" "$4"
-}
-
-# shellcheck disable=SC2016  # a ${key} in single quotes is the text a user types, not an expansion
-test_split_address() {
-    echo "wizard: splitting an address into host and uri"
-    split_is "http://x/users" "http://x" "/users" "the host is the scheme and the authority"
-    split_is "https://api.example.com/v1/users/7" "https://api.example.com" "/v1/users/7" "the path keeps every segment"
-    split_is "http://x" "http://x" "/" "with no path the uri is /"
-    split_is "http://x/" "http://x" "/" "a lone slash is the uri"
-    split_is "http://127.0.0.1:8080/a/b" "http://127.0.0.1:8080" "/a/b" "a port stays in the host"
-    split_is "http://user:pw@x/a" "http://user:pw@x" "/a" "so does user information"
-    split_is "http://x/a?b=1&c=2" "http://x" "/a?b=1&c=2" "a query stays in the uri"
-    split_is "http://x?b=1" "http://x" "/?b=1" "a query with no path gets a slash"
-    split_is "http://x#top" "http://x" "/#top" "so does a fragment"
-    split_is "http://x/a?u=http://y/b" "http://x" "/a?u=http://y/b" "a :// later in the uri is not the scheme"
-    split_is "localhost:8080/ping" "localhost:8080" "/ping" "with no scheme the host is up to the first slash"
-    split_is 'http://${host}/users' 'http://${host}' "/users" "a placeholder in the host"
-    split_is '${base}/users/${id}' '${base}' "/users/\${id}" "a host kept in a variable, with a placeholder in the uri"
-    split_is '${base}' '${base}' "/" "a host that is only a variable"
-    split_is "/users" "" "/users" "with nothing before the path the host is empty (the writer refuses it)"
-    split_is "" "" "/" "an empty text gives an empty host and /"
-}
-
 # shellcheck disable=SC2016  # a ${key} in single quotes is the text a user types, not an expansion
 test_ask_host_uri() {
     echo "wizard: asking for the host and the uri"
@@ -706,7 +676,6 @@ test_ask_host_uri() {
 }
 
 test_ask_name
-test_split_address
 test_ask_host_uri
 test_pairs_and_presets
 test_new

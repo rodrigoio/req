@@ -304,12 +304,8 @@ req_nav_build_detail() {
         REQ_SCREEN_LINES+=("$(req_notification_bar "invalid address in the url: $REQ_URL_PROBLEM")")
     fi
     REQ_SCREEN_LINES+=("$(req_method_color "$REQ_F_METHOD")$(printf '%-6s' "$REQ_F_METHOD")${c_reset} ${c_bold}$(req_trunc "$REQ_F_NAME" $((cols - 9)))${c_reset}")
-    if [[ -n $REQ_F_HOST ]]; then          # the host and the uri apart, as they are edited
-        REQ_SCREEN_LINES+=("  ${c_dim}host${c_reset} $(req_trunc "$REQ_F_HOST" $((width - 5)))")
-        REQ_SCREEN_LINES+=("  ${c_dim}uri${c_reset}  $(req_trunc "$REQ_F_URI" $((width - 5)))")
-    else                                   # a request that still has the url
-        REQ_SCREEN_LINES+=("  ${c_dim}url${c_reset}  $(req_trunc "$REQ_F_ADDR" $((width - 5)))")
-    fi
+    REQ_SCREEN_LINES+=("  ${c_dim}host${c_reset} $(req_trunc "$REQ_F_HOST" $((width - 5)))")      # apart, as they are edited
+    REQ_SCREEN_LINES+=("  ${c_dim}uri${c_reset}  $(req_trunc "$REQ_F_URI" $((width - 5)))")
     if [[ -n $REQ_F_DESC ]]; then
         REQ_F_DESC=${REQ_F_DESC//$'\n'/ }
         REQ_SCREEN_LINES+=("  ${c_dim}desc${c_reset} $(req_trunc "$REQ_F_DESC" $((width - 5)))")

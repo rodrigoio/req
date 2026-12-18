@@ -88,7 +88,7 @@ Above the header (at the top of the screen) there are two kinds of bar: orange w
 
 - A **warning** is shown once, above the header, and is gone at the next key. It says that a command was incorrect (an unknown command, nothing selected, a wrong usage, an invalid setting or environment); that a run failed (a variable with no value, a file that cannot be read, a failure of `curl`), with the first line of the error and what follows it as far as it fits, instead of text in the terminal; or that something is wrong with your configuration (a bad line in a settings file, a setting or the log that cannot be written) or with a `url` (see below). When several come at once, the bar shows the first and `(+N more)`. What a command did (`created ...`, `saved ...`, `renamed ...`, the environment you switched to, `:log` and `:v`) is said once in an orange bar of its own, right below the warning bar if there is one, so a warning and a message of the same command are both read; there is no line under the menu any more, and a long message is cut at the width of the terminal. `req run` is not affected: it still writes its warnings and errors to stderr.
 - A **persistent** notification is reprinted at every screen for as long as its condition holds, and it cannot be dismissed. The first one is for the root user: when `req` runs as root, a bar warns that the files you create or edit may end up owned by root, which can upset the owner and the permissions of your project's files. Run `req` as the user who owns the project instead.
-- On the details screen, a request with problems pins its own bar for as long as it is open: an invalid request shows its first problem (and how many more there are), and a `url` that is not a usable address shows why.
+- On the details screen, a request with problems pins its own bar for as long as it is open: an invalid request shows its first problem (and how many more there are), and an address (the `host` and the `uri` joined) that is not usable shows why.
 
 ### Commands
 
@@ -154,7 +154,8 @@ Each request is a file `<slug>.<method>.json` (methods: GET, POST, PUT, PATCH, D
 {
   "name": "login",
   "method": "POST",
-  "url": "https://api.example.com/login",
+  "host": "https://api.example.com",
+  "uri": "/login",
   "description": "Signs the user in",
   "headers": {"Content-Type": "application/json"},
   "query": {},
@@ -162,13 +163,15 @@ Each request is a file `<slug>.<method>.json` (methods: GET, POST, PUT, PATCH, D
 }
 ```
 
-- Required: `name`, `method` and `url`. Optional: `description`, `headers`, `query`, `parameters`, `raw_data`, `timeout`, `follow_redirects`, `insecure` and `files`.
+- Required: `name`, `method`, `host` and `uri`. Optional: `description`, `headers`, `query`, `parameters`, `raw_data`, `timeout`, `follow_redirects`, `insecure` and `files`.
+- `host` is where the request goes: the scheme and the server, with a port or a base path if there is one (`https://api.example.com`, `http://localhost:8080/v1`), or a `${key}` kept in a variable. `uri` is the path of the request, with its own querystring if you want one (`/users`, `/users?active=1`), and starts with `/` or with a `${key}`. `req` joins the two, with a single `/` between them when the host ends with one and the uri starts with one, and then adds `query`. They are two fields because the host is set once and the uri changes all the time: `:n` offers the last host you used.
+- Before 0.7.0 the address was one field, `url`. It is no longer read: a request that still has it is invalid, the details say so, and nothing is sent or changed. To migrate, split it in each file: `"url": "https://api.example.com/users"` becomes `"host": "https://api.example.com", "uri": "/users"` (and `"url": "${host}/users"` becomes `"host": "${host}", "uri": "/users"`).
 - `timeout` is the longest the whole request may take, in seconds (a positive number, such as `2.5`). Without it `REQ_TIMEOUT` applies, and then 60. A request that runs out of time fails with curl's exit code 28.
 - `follow_redirects` (`true` or `false`, default `false`) follows `3xx` answers, up to `max_redirects` redirects (a setting, 10 by default), and shows the final response (its status, headers and body). Without it a redirect is shown as it is. As curl does, a `301`, `302` or `303` answer to a `POST` is followed with a `GET`; past that limit, or in an endless redirect, the request fails with curl's exit code 47.
 - `insecure` (`true` or `false`, default `false`) skips the check of the server's TLS certificate (curl `-k`), for a test server with a self-signed one. Without it such a certificate fails with curl's exit code 60. Use it only on servers you trust.
 - `files` sends files: an object of `"field": "path"` (`{"avatar": "photo.png"}`). The request becomes a `multipart/form-data` form (POST, PUT and PATCH), and the `parameters` go in it as text fields (a value starting with `@` is sent as text, never read as a file). A relative path starts at the folder of the request file; `${key}` works in it. A file that does not exist or cannot be read stops the request before anything is sent. `files` and `raw_data` cannot be used together.
 - `headers`, `query` and `parameters` are objects with simple values (string, number or boolean). `query` also accepts nested values: an object adds the key in brackets and a list adds `[]`, so `{"filter": {"status": "open"}, "tag": ["a", "b"]}` becomes `filter[status]=open&tag[]=a&tag[]=b` (the brackets are url-encoded; empty objects and lists are left out). `null` is not allowed.
-- `query` is appended to the url, url-encoded.
+- `query` is appended to the address, url-encoded.
 - `raw_data` is the raw body: an object or list (JSON) or a string (any other text).
 - Body (sent only with POST, PUT and PATCH; GET and DELETE never send one):
   - `parameters` are form fields, always sent url-encoded.
@@ -278,7 +281,7 @@ token=abc123
 
 ### Placeholders
 
-Write `${key}` in the `url`, in the values of `headers`, `query` and `parameters`, and in `raw_data` (also inside a JSON body) and `req` replaces it before sending. The value comes from, in this order:
+Write `${key}` in the `host` and the `uri`, in the values of `headers`, `query` and `parameters`, and in `raw_data` (also inside a JSON body) and `req` replaces it before sending. The value comes from, in this order:
 
 1. the process variable `<ENV>_<KEY>`, both in capitals, hyphens of the environment turned into underscores (`${url}` in `dev` is `DEV_URL`);
 2. the environment file `env/<env>/vars`.

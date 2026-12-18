@@ -77,7 +77,7 @@ make_project() {
     req_request_write "$p/api" remove DELETE http://x /users \
         '{"parameters":{"id":1}}' >/dev/null
     req_request_write "$p/api/v2" ping DELETE http://x /ping >/dev/null
-    printf '{"name":"broken","method":"GET","url":"http://x","retries":5}\n' >"$p/api/broken.get.json"
+    printf '{"name":"broken","method":"GET","host":"http://x","uri":"/","retries":5}\n' >"$p/api/broken.get.json"
     PROJ=$p
 }
 
@@ -360,8 +360,10 @@ test_detail_address() {
     printf '{"name":"old","method":"GET","url":"http://y/z"}\n' >"$PROJ/api/old.get.json"
     REQ_DETAIL_FILE=$PROJ/api/old.get.json
     COLUMNS=80 screen detail; out=$OUT
-    assert_contains "url  http://y/z" "$out" "a request that still has the url shows the url line"
-    [[ $out != *"host "* ]]; assert_eq "0" "$?" "and no host line"
+    assert_eq "0" "$REQ_DETAIL_VALID" "a request that still has the url is not valid"
+    assert_contains 'field "url" was split into "host" and "uri"' "$out" "the details say why and how to fix it"
+    assert_contains "Fix the file and open it again." "$out" "and that nothing runs until then"
+    [[ $out != *"host http"* ]]; assert_eq "0" "$?" "no address is shown for it"
 
     req_request_write "$PROJ/api" long GET "http://host-with-a-very-long-name.example.com" "/a/path/that/goes/on/and/on/and/on/for/a/while" >/dev/null
     REQ_DETAIL_FILE=$PROJ/api/long.get.json
@@ -406,7 +408,7 @@ test_invalid_many_problems() {
     make_project
     local f=$PROJ/api/lots.get.json i fields="" out
     for i in $(seq 1 12); do fields+=",\"field_made_up_$i\":1"; done
-    printf '{"name":"lots","method":"GET","url":"http://example.com"%s}\n' "$fields" >"$f"
+    printf '{"name":"lots","method":"GET","host":"http://example.com","uri":"/"%s}\n' "$fields" >"$f"
     req_nav_init "$PROJ/.req"
     REQ_DETAIL_FILE=$f
     COLUMNS=100 screen detail; out=$OUT

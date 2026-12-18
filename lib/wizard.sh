@@ -328,10 +328,7 @@ req_wizard_copy_request() {
     oname=$(req_request_get "$file" name)
     method=$(req_request_get "$file" method); method=${method^^}
     host=$(req_request_get "$file" host); uri=$(req_request_get "$file" uri)
-    if [[ -z $host ]]; then                                  # a request that still has the url: split it
-        req_split_address "$(req_request_get "$file" url)"; host=$REQ_ADDR_HOST; uri=$REQ_ADDR_URI
-    fi
-    fields=$(jq -c 'del(.name, .method, .url, .host, .uri)' "$file")
+    fields=$(jq -c 'del(.name, .method, .host, .uri)' "$file")
 
     if [[ -z $name ]]; then
         while :; do

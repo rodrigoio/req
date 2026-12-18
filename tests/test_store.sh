@@ -104,7 +104,7 @@ test_invalid_manual() {
     out=$(cd "$d" && req_request_check a.get.json 2>&1)
     assert_contains "req: error: $d/a.get.json: invalid JSON" "$out" "a relative path is reported as an absolute one"
 
-    printf '{"name":"b","method":"GET","url":"http://x","headers":[],"query":"x"}\n' >"$d/b.get.json"
+    printf '{"name":"b","method":"GET","host":"http://x","uri":"/","headers":[],"query":"x"}\n' >"$d/b.get.json"
     out=$(check_out "$d/b.get.json")
     assert_contains 'field "headers" must be an object' "$out" "headers with a wrong type"
     assert_contains 'field "query" must be an object' "$out" "query with a wrong type"
@@ -112,114 +112,115 @@ test_invalid_manual() {
     out=$(cd "$d" && req_request_check b.get.json 2>&1)
     assert_contains "req: error: $d/b.get.json: field \"headers\" must be an object" "$out" "each problem carries the absolute path"
 
-    printf '{"name":"c","method":"POST","url":"http://x"}\n' >"$d/c.get.json"
+    printf '{"name":"c","method":"POST","host":"http://x","uri":"/"}\n' >"$d/c.get.json"
     assert_contains "differs from the file name" "$(check_out "$d/c.get.json")" "method differs from the file"
 
-    printf '{"name":"other","method":"GET","url":"http://x"}\n' >"$d/d.get.json"
+    printf '{"name":"other","method":"GET","host":"http://x","uri":"/"}\n' >"$d/d.get.json"
     out=$(check_out "$d/d.get.json")
     assert_contains 'field "name" ("other") differs from the file name ("d")' "$out" "name differs from the file"
 
-    printf '{"method":"GET","url":"http://x"}\n' >"$d/e.get.json"
+    printf '{"method":"GET","host":"http://x","uri":"/"}\n' >"$d/e.get.json"
     assert_contains 'field "name" is required' "$(check_out "$d/e.get.json")" "missing name"
 
     printf '{"name":"f","method":"GET"}\n' >"$d/f.get.json"
-    assert_contains 'field "url" is required' "$(check_out "$d/f.get.json")" "missing url"
+    assert_contains 'field "host" is required' "$(check_out "$d/f.get.json")" "missing host"
+    assert_contains 'field "uri" is required' "$(check_out "$d/f.get.json")" "missing uri"
     printf '{"name":"f2","method":"GET","url":""}\n' >"$d/f2.get.json"
-    assert_contains 'field "url" is required' "$(check_out "$d/f2.get.json")" "empty url"
+    assert_contains 'field "url" was split into "host" and "uri"' "$(check_out "$d/f2.get.json")" "the old url is refused whatever it holds"
     printf '{"name":"f3","method":"GET","url":42}\n' >"$d/f3.get.json"
-    assert_contains 'field "url" is required' "$(check_out "$d/f3.get.json")" "url with a wrong type"
+    assert_contains 'field "url" was split into "host" and "uri"' "$(check_out "$d/f3.get.json")" "even with a wrong type"
 
     printf '[]\n' >"$d/g.get.json"
     assert_contains "the root must be an object" "$(check_out "$d/g.get.json")" "root is not an object"
 
-    printf '{"name":"h","method":"GET","url":"http://x"}\n' >"$d/h.get.json"
+    printf '{"name":"h","method":"GET","host":"http://x","uri":"/"}\n' >"$d/h.get.json"
     assert_eq "0" "$(req_request_check "$d/h.get.json" 2>/dev/null; echo $?)" "optional fields may be missing"
 
-    printf '{"name":"i","method":"HEAD","url":"http://x"}\n' >"$d/i.get.json"
+    printf '{"name":"i","method":"HEAD","host":"http://x","uri":"/"}\n' >"$d/i.get.json"
     assert_contains 'method "HEAD" is not supported' "$(check_out "$d/i.get.json")" "method outside the list"
 
-    printf '{"name":"Bad Name","method":"GET","url":"http://x"}\n' >"$d/j.get.json"
+    printf '{"name":"Bad Name","method":"GET","host":"http://x","uri":"/"}\n' >"$d/j.get.json"
     assert_contains "slug" "$(check_out "$d/j.get.json")" "name outside the slug format"
 
-    printf '{"name":"k","method":"GET","url":"http://x","descr":"x","retries":5}\n' >"$d/k.get.json"
+    printf '{"name":"k","method":"GET","host":"http://x","uri":"/","descr":"x","retries":5}\n' >"$d/k.get.json"
     out=$(check_out "$d/k.get.json")
     assert_contains 'unknown field "descr"' "$out" "unknown field is invalidated"
     assert_contains 'unknown field "retries"' "$out" "another unknown field"
-    printf '{"name":"t1","method":"GET","url":"http://x","timeout":2.5}\n' >"$d/t1.get.json"
+    printf '{"name":"t1","method":"GET","host":"http://x","uri":"/","timeout":2.5}\n' >"$d/t1.get.json"
     assert_eq "0" "$(req_request_check "$d/t1.get.json" 2>/dev/null; echo $?)" "timeout accepts a positive number"
-    printf '{"name":"f1","method":"GET","url":"http://x","follow_redirects":true}\n' >"$d/f1.get.json"
+    printf '{"name":"f1","method":"GET","host":"http://x","uri":"/","follow_redirects":true}\n' >"$d/f1.get.json"
     assert_eq "0" "$(req_request_check "$d/f1.get.json" 2>/dev/null; echo $?)" "follow_redirects accepts a boolean"
     for v in '"yes"' 1 null '"true"'; do
-        printf '{"name":"f2","method":"GET","url":"http://x","follow_redirects":%s}\n' "$v" >"$d/f2.get.json"
+        printf '{"name":"f2","method":"GET","host":"http://x","uri":"/","follow_redirects":%s}\n' "$v" >"$d/f2.get.json"
         assert_contains 'field "follow_redirects" must be true or false' "$(check_out "$d/f2.get.json")" "follow_redirects $v is refused"
     done
-    printf '{"name":"s1","method":"GET","url":"https://x","insecure":true}\n' >"$d/s1.get.json"
+    printf '{"name":"s1","method":"GET","host":"https://x","uri":"/","insecure":true}\n' >"$d/s1.get.json"
     assert_eq "0" "$(req_request_check "$d/s1.get.json" 2>/dev/null; echo $?)" "insecure accepts a boolean"
     for v in '"yes"' 1 null; do
-        printf '{"name":"s2","method":"GET","url":"https://x","insecure":%s}\n' "$v" >"$d/s2.get.json"
+        printf '{"name":"s2","method":"GET","host":"https://x","uri":"/","insecure":%s}\n' "$v" >"$d/s2.get.json"
         assert_contains 'field "insecure" must be true or false' "$(check_out "$d/s2.get.json")" "insecure $v is refused"
     done
-    printf '{"name":"u1","method":"POST","url":"http://x","files":{"doc":"a.txt"},"parameters":{"n":"1"}}\n' >"$d/u1.post.json"
+    printf '{"name":"u1","method":"POST","host":"http://x","uri":"/","files":{"doc":"a.txt"},"parameters":{"n":"1"}}\n' >"$d/u1.post.json"
     assert_eq "0" "$(req_request_check "$d/u1.post.json" 2>/dev/null; echo $?)" "files with parameters is valid"
-    printf '{"name":"u2","method":"POST","url":"http://x","files":["a.txt"]}\n' >"$d/u2.post.json"
+    printf '{"name":"u2","method":"POST","host":"http://x","uri":"/","files":["a.txt"]}\n' >"$d/u2.post.json"
     assert_contains 'field "files" must be an object' "$(check_out "$d/u2.post.json")" "files must be an object"
-    printf '{"name":"u3","method":"POST","url":"http://x","files":{"doc":1,"b":""}}\n' >"$d/u3.post.json"
+    printf '{"name":"u3","method":"POST","host":"http://x","uri":"/","files":{"doc":1,"b":""}}\n' >"$d/u3.post.json"
     out=$(check_out "$d/u3.post.json")
     assert_contains 'files "doc": the value must be a file path' "$out" "a file value must be a string"
     assert_contains 'files "b": the value must be a file path' "$out" "and not empty"
-    printf '{"name":"u4","method":"POST","url":"http://x","files":{"doc":"a.txt"},"raw_data":{"a":1}}\n' >"$d/u4.post.json"
+    printf '{"name":"u4","method":"POST","host":"http://x","uri":"/","files":{"doc":"a.txt"},"raw_data":{"a":1}}\n' >"$d/u4.post.json"
     assert_contains '"files" and "raw_data" cannot be used together' "$(check_out "$d/u4.post.json")" "files and raw_data conflict"
-    printf '{"name":"u5","method":"POST","url":"http://x","files":{},"raw_data":{"a":1}}\n' >"$d/u5.post.json"
+    printf '{"name":"u5","method":"POST","host":"http://x","uri":"/","files":{},"raw_data":{"a":1}}\n' >"$d/u5.post.json"
     assert_eq "0" "$(req_request_check "$d/u5.post.json" 2>/dev/null; echo $?)" "an empty files object does not conflict"
-    printf '{"name":"n1","method":"GET","url":"http://x","query":{"f":{"a":1,"b":{"c":"x"}},"t":["x",2,true],"e":[]}}\n' >"$d/n1.get.json"
+    printf '{"name":"n1","method":"GET","host":"http://x","uri":"/","query":{"f":{"a":1,"b":{"c":"x"}},"t":["x",2,true],"e":[]}}\n' >"$d/n1.get.json"
     assert_eq "0" "$(req_request_check "$d/n1.get.json" 2>/dev/null; echo $?)" "query accepts nested objects and lists of scalars"
     for v in '{"a":null}' '[null]' '[[1],{"a":[{"b":null}]}]' 'null'; do
-        printf '{"name":"n2","method":"GET","url":"http://x","query":{"f":%s}}\n' "$v" >"$d/n2.get.json"
+        printf '{"name":"n2","method":"GET","host":"http://x","uri":"/","query":{"f":%s}}\n' "$v" >"$d/n2.get.json"
         assert_contains 'query "f": the value must be a string, number or boolean, or a list or object of them' "$(check_out "$d/n2.get.json")" "query value $v is refused"
     done
-    printf '{"name":"n3","method":"GET","url":"http://x","query":["a"]}\n' >"$d/n3.get.json"
+    printf '{"name":"n3","method":"GET","host":"http://x","uri":"/","query":["a"]}\n' >"$d/n3.get.json"
     assert_contains 'field "query" must be an object' "$(check_out "$d/n3.get.json")" "query itself must still be an object"
-    printf '{"name":"n4","method":"GET","url":"http://x","headers":{"X":{"a":1}}}\n' >"$d/n4.get.json"
+    printf '{"name":"n4","method":"GET","host":"http://x","uri":"/","headers":{"X":{"a":1}}}\n' >"$d/n4.get.json"
     assert_contains 'header "X": the value must be a string, number or boolean' "$(check_out "$d/n4.get.json")" "headers stay flat"
     req_request_fields "$d/n1.get.json"
     assert_eq $'f[a]=1\nf[b][c]=x\nt[]=x\nt[]=2\nt[]=true' "$(printf '%s\n' "${REQ_F_QUERY[@]}")" "the details show the flattened query"
     for v in 0 -1 '"5"' true null '[1]'; do
-        printf '{"name":"t2","method":"GET","url":"http://x","timeout":%s}\n' "$v" >"$d/t2.get.json"
+        printf '{"name":"t2","method":"GET","host":"http://x","uri":"/","timeout":%s}\n' "$v" >"$d/t2.get.json"
         assert_contains 'field "timeout" must be a positive number of seconds' "$(check_out "$d/t2.get.json")" "timeout $v is refused"
     done
 
-    printf '{"name":"o","method":"POST","url":"http://x","data_parameter":{"a":"1"}}\n' >"$d/o.post.json"
+    printf '{"name":"o","method":"POST","host":"http://x","uri":"/","data_parameter":{"a":"1"}}\n' >"$d/o.post.json"
     assert_contains '"data_parameter" was renamed to "parameters"' "$(check_out "$d/o.post.json")" "the old name points to the new one"
-    printf '{"name":"l","method":"POST","url":"http://x","data_string":"x"}\n' >"$d/l.post.json"
+    printf '{"name":"l","method":"POST","host":"http://x","uri":"/","data_string":"x"}\n' >"$d/l.post.json"
     assert_contains '"data_string" was renamed to "raw_data"' "$(check_out "$d/l.post.json")" "the old data_string points to raw_data"
     for v in '{"a":{"b":[1]}}' '[1,"x"]' '"free text"' '""'; do
-        printf '{"name":"r","method":"POST","url":"http://x","raw_data":%s}\n' "$v" >"$d/r.post.json"
+        printf '{"name":"r","method":"POST","host":"http://x","uri":"/","raw_data":%s}\n' "$v" >"$d/r.post.json"
         assert_eq "0" "$(req_request_check "$d/r.post.json" 2>/dev/null; echo $?)" "raw_data $v is valid"
     done
     for v in 5 true null; do
-        printf '{"name":"r","method":"POST","url":"http://x","raw_data":%s}\n' "$v" >"$d/r.post.json"
+        printf '{"name":"r","method":"POST","host":"http://x","uri":"/","raw_data":%s}\n' "$v" >"$d/r.post.json"
         assert_contains 'must be an object, a list or a string' "$(check_out "$d/r.post.json")" "raw_data $v is invalid"
     done
 
-    printf '{"name":"m","method":"GET","url":"http://x","description":5}\n' >"$d/m.get.json"
+    printf '{"name":"m","method":"GET","host":"http://x","uri":"/","description":5}\n' >"$d/m.get.json"
     assert_contains '"description" must be a string' "$(check_out "$d/m.get.json")" "description with a wrong type"
 
-    printf '{"name":"n","method":"GET","url":"http://x","headers":{"X-A":{"b":1},"X B":"v","X-C":"a\\nb","X-D":null}}\n' >"$d/n.get.json"
+    printf '{"name":"n","method":"GET","host":"http://x","uri":"/","headers":{"X-A":{"b":1},"X B":"v","X-C":"a\\nb","X-D":null}}\n' >"$d/n.get.json"
     out=$(check_out "$d/n.get.json")
     assert_contains 'header "X-A": the value must be' "$out" "header with an object value"
     assert_contains 'header "X B": invalid name' "$out" "header with an invalid name"
     assert_contains 'header "X-C": the value must not contain line breaks' "$out" "header with a line break"
     assert_contains 'header "X-D": the value must be' "$out" "header with a null value"
 
-    printf '{"name":"o","method":"GET","url":"http://x","headers":{"X-A":"v","X-N":1,"X-B":true},"query":{"a":1,"b":"c","d":false}}\n' >"$d/o.get.json"
+    printf '{"name":"o","method":"GET","host":"http://x","uri":"/","headers":{"X-A":"v","X-N":1,"X-B":true},"query":{"a":1,"b":"c","d":false}}\n' >"$d/o.get.json"
     assert_eq "0" "$(req_request_check "$d/o.get.json" 2>/dev/null; echo $?)" "headers and query with simple values are valid"
 
-    printf '{"name":"p","method":"POST","url":"http://x","parameters":{"a":{"b":1},"c":[1]}}\n' >"$d/p.post.json"
+    printf '{"name":"p","method":"POST","host":"http://x","uri":"/","parameters":{"a":{"b":1},"c":[1]}}\n' >"$d/p.post.json"
     out=$(check_out "$d/p.post.json")
     assert_contains 'parameters "a": the value must be' "$out" "parameters with an object"
     assert_contains 'parameters "c": the value must be' "$out" "parameters with a list"
 
-    printf '{"name":"q","method":"GET","url":"http://x"}\n' >"$d/Q Name.get.json"
+    printf '{"name":"q","method":"GET","host":"http://x","uri":"/"}\n' >"$d/Q Name.get.json"
     assert_contains "does not follow" "$(check_out "$d/Q Name.get.json")" "file outside the pattern"
 }
 
@@ -286,10 +287,14 @@ test_address_fields() {
     assert_eq "" "$out" "a request with a host and a uri is valid"
     assert_eq "" "$(host_check '{"name":"a","method":"GET","host":"${host}","uri":"${path}"}')" "a placeholder is fine in both fields"
     assert_eq "" "$(host_check '{"name":"a","method":"GET","host":"https://a.b/v1/","uri":"/users?active=1"}')" "a base path in the host and a query in the uri"
-    assert_eq "" "$(host_check '{"name":"a","method":"GET","url":"http://x"}')" "a request with the url alone is still valid"
 
-    assert_contains 'field "url" cannot be used with "host" and "uri"' \
-        "$(host_check '{"name":"a","method":"GET","url":"http://x","host":"http://x","uri":"/a"}')" "url together with host and uri"
+    out=$(host_check '{"name":"a","method":"GET","url":"https://api.example.com/users"}')
+    assert_contains 'field "url" was split into "host" and "uri"' "$out" "the old url is refused with a pointer"
+    assert_contains '"host": "https://api.example.com", "uri": "/users"' "$out" "that shows the split on an example"
+    [[ $out != *"is required"* ]]; assert_eq "0" "$?" "and says nothing else when that is all there is to fix"
+    assert_eq '{"name":"a","method":"GET","url":"https://api.example.com/users"}' "$(<"$TMP/host/a.get.json")" "the file is never changed to fix it"
+    assert_contains 'field "url" was split' \
+        "$(host_check '{"name":"a","method":"GET","url":"http://x","host":"http://x","uri":"/a"}')" "a url beside host and uri is refused too"
     assert_eq 'field "uri" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"http://x"}')" "a host without a uri"
     assert_eq 'field "host" is required (string)' "$(host_check '{"name":"a","method":"GET","uri":"/a"}')" "a uri without a host"
     assert_eq 'field "host" is required (string)' "$(host_check '{"name":"a","method":"GET","host":"","uri":"/a"}')" "an empty host"
@@ -310,11 +315,9 @@ test_address_fields_read() {
     assert_eq "http://x/" "$REQ_F_HOST" "the host is read"
     assert_eq "/p" "$REQ_F_URI" "the uri is read"
     assert_eq "http://x/p" "$REQ_F_ADDR" "the address is the two joined, one slash at the junction"
-    assert_eq "" "$REQ_F_URL" "and there is no url"
-    printf '{"name":"b","method":"GET","url":"http://y/q"}\n' >"$f/b.get.json"
+    printf '{"name":"b","method":"GET","host":"http://y","uri":"/q"}\n' >"$f/b.get.json"
     req_request_fields "$f/b.get.json"
-    assert_eq "http://y/q" "$REQ_F_ADDR" "the address of a request with a url is the url"
-    assert_eq "" "$REQ_F_HOST$REQ_F_URI" "with no host and no uri, and a fields call forgets the earlier one"
+    assert_eq "http://y|/q|http://y/q" "$REQ_F_HOST|$REQ_F_URI|$REQ_F_ADDR" "a second call replaces the first: host, uri and address"
 }
 
 test_names
