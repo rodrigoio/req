@@ -3,7 +3,7 @@
 
 # ==== version.sh
 
-REQ_VERSION="0.6.1"
+REQ_VERSION="0.7.0"
 
 # ==== lib/core.sh
 
@@ -267,6 +267,12 @@ def leaves($p):
     else [$p, tostring] end;
 '
 
+REQ_JQ_ADDRESS='
+def address:
+    (.uri // "") as $u
+    | ((.host // "") | if endswith("/") and (endswith("://") | not) and ($u | startswith("/")) then rtrimstr("/") else . end) + $u;
+'
+
 REQ_SCHEMA_JQ='
 def scalar: type == "string" or type == "number" or type == "boolean";
 def nested_ok: scalar or (type == "object" and all(.[]; nested_ok)) or (type == "array" and all(.[]; nested_ok));
@@ -274,19 +280,27 @@ def check_map($lbl; $item):
     if type != "object" then "field \"\($lbl)\" must be an object"
     else to_entries[] | select((.value | scalar) | not)
          | "\($item) \"\(.key)\": the value must be a string, number or boolean" end;
-["name", "method", "url", "description", "headers", "query", "parameters", "raw_data", "timeout", "follow_redirects", "insecure", "files"] as $allowed
+["name", "method", "host", "uri", "description", "headers", "query", "parameters", "raw_data", "timeout", "follow_redirects", "insecure", "files"] as $allowed
 | if type != "object" then "the root must be an object"
   else
     (keys[] | select(. as $k | $allowed | index($k) | not)
         | if . == "data_parameter" then "field \"data_parameter\" was renamed to \"parameters\""
           elif . == "data_string" then "field \"data_string\" was renamed to \"raw_data\""
+          elif . == "url" then "field \"url\" was split into \"host\" and \"uri\" (for \"https://api.example.com/users\": \"host\": \"https://api.example.com\", \"uri\": \"/users\")"
           else "unknown field \"\(.)\" (allowed: \($allowed | join(", ")))" end),
     (if (.name | type) != "string" then "field \"name\" is required (string)"
      elif (.name | test("^[a-z0-9]+(-[a-z0-9]+)*$") | not)
          then "field \"name\" must be a slug: lowercase letters, digits and hyphens (e.g. list-users)"
      else empty end),
     (if (.method | type) != "string" then "field \"method\" is required (string)" else empty end),
-    (if (.url | type) != "string" or .url == "" then "field \"url\" is required (string)" else empty end),
+    (if has("url") and (has("host") | not) and (has("uri") | not) then empty    # the pointer above says it all
+     else
+        (if (.host | type) != "string" or .host == "" then "field \"host\" is required (string)" else empty end),
+        (if (.uri | type) != "string" or .uri == "" then "field \"uri\" is required (string)"
+         elif ((.uri | startswith("/") or startswith("${")) | not)
+             then "field \"uri\" must start with \"/\" (the path of the request, such as /users)"
+         else empty end)
+     end),
     (if has("description") and (.description | type) != "string"
          then "field \"description\" must be a string" else empty end),
     (if has("headers") then
@@ -358,8 +372,9 @@ REQ_CHECK_JQ='
  else "", "" end),
 ('"$REQ_SCHEMA_JQ"')'
 
-REQ_FIELDS_JQ=$REQ_JQ_LEAVES'
-(["name", (.name // "")], ["method", (.method // "")], ["url", (.url // "")],
+REQ_FIELDS_JQ=$REQ_JQ_LEAVES$REQ_JQ_ADDRESS'
+(["name", (.name // "")], ["method", (.method // "")],
+ ["host", (.host // "")], ["uri", (.uri // "")], ["addr", address],
  ["description", (.description // "")],
  ((.headers // {})        | to_entries[] | ["h", "\(.key): \(.value)"]),
  ((.query // {})          | to_entries[] | .key as $k | .value | leaves($k) | ["q", "\(.[0])=\(.[1])"]),
@@ -370,20 +385,22 @@ REQ_FIELDS_JQ=$REQ_JQ_LEAVES'
     else ["rawjson", ($r | tojson)] end))
 | .[] | (., "\u0000")'
 
-REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_URL=""; REQ_F_DESC=""
+REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
 REQ_F_HEADERS=(); REQ_F_QUERY=(); REQ_F_PARAMS=()
 REQ_F_RAW=""        # raw_data as text: indented JSON for an object or list, else the string
 REQ_F_RAW_SET=0     # 1 when the request has a non-empty raw_data
 
 req_request_fields() {
     local tag val
-    REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_URL=""; REQ_F_DESC=""
+    REQ_F_NAME=""; REQ_F_METHOD=""; REQ_F_HOST=""; REQ_F_URI=""; REQ_F_ADDR=""; REQ_F_DESC=""
     REQ_F_HEADERS=(); REQ_F_QUERY=(); REQ_F_PARAMS=(); REQ_F_RAW=""; REQ_F_RAW_SET=0
     while IFS= read -r -d '' tag && IFS= read -r -d '' val; do
         case $tag in
             name)        REQ_F_NAME=$val ;;
             method)      REQ_F_METHOD=${val^^} ;;
-            url)         REQ_F_URL=$val ;;
+            host)        REQ_F_HOST=$val ;;
+            uri)         REQ_F_URI=$val ;;
+            addr)        REQ_F_ADDR=$val ;;
             description) REQ_F_DESC=$val ;;
             h)           REQ_F_HEADERS+=("$val") ;;
             q)           REQ_F_QUERY+=("$val") ;;
@@ -437,26 +454,27 @@ req_request_check() {
 }
 
 req_request_template() {
-    jq -n --arg name "$1" --arg method "${2^^}" --arg url "$3" '{
-        name: $name, method: $method, url: $url, description: "",
+    jq -n --arg name "$1" --arg method "${2^^}" --arg host "$3" --arg uri "$4" '{
+        name: $name, method: $method, host: $host, uri: $uri, description: "",
         headers: {}, query: {}, parameters: {}
     }'
 }
 
 req_request_write() {
-    local dir=$1 name=$2 method=$3 url=$4 json=${5-} target tmp problems line
+    local dir=$1 name=$2 method=$3 host=$4 uri=$5 json=${6-} target tmp problems line
     req_valid_name "$name" || {
         req_err "invalid name: \"$name\" (use a slug: lowercase letters, digits and hyphens)"; return 1; }
     req_valid_method "$method" || {
         req_err "invalid method: \"$method\" (use ${REQ_METHODS[*]})"; return 1; }
-    [[ -n $url ]] || { req_err "the url is required"; return 1; }
+    [[ -n $host ]] || { req_err "the host is required"; return 1; }
+    [[ -n $uri ]] || { req_err "the uri is required"; return 1; }
     [[ -d $dir ]] || { req_err "directory does not exist: $dir"; return 1; }
 
-    [[ -n $json ]] || json=$(req_request_template "$name" "$method" "$url")
+    [[ -n $json ]] || json=$(req_request_template "$name" "$method" "$host" "$uri")
     target=$dir/$(req_request_filename "$name" "$method")
     tmp=$(mktemp "$dir/.req.XXXXXX") || { req_err "cannot write to $dir"; return 1; }
-    if ! jq --arg name "$name" --arg method "${method^^}" --arg url "$url" \
-            '{name: $name, method: $method, url: $url} + del(.name, .method, .url)' <<<"$json" >"$tmp" 2>/dev/null; then
+    if ! jq --arg name "$name" --arg method "${method^^}" --arg host "$host" --arg uri "$uri" \
+            '{name: $name, method: $method, host: $host, uri: $uri} + del(.name, .method, .host, .uri)' <<<"$json" >"$tmp" 2>/dev/null; then
         rm -f "$tmp"
         req_err "the JSON of request \"$name\" is invalid; nothing was written"
         return 1
@@ -534,7 +552,7 @@ REQ_VERBOSE=${REQ_VERBOSE:-0}   # 1: show what is sent (>>) and received (<<); :
 
 REQ_CURL_FORMAT=$'\n%{http_code}|%{time_namelookup}|%{time_connect}|%{time_appconnect}|%{time_pretransfer}|%{time_starttransfer}|%{time_total}|%{content_type}'
 
-REQ_PREPARE_JQ=$REQ_JQ_LEAVES'
+REQ_PREPARE_JQ=$REQ_JQ_LEAVES$REQ_JQ_ADDRESS'
 ((.method // "") | ascii_upcase) as $m
 | (.headers // {}) as $h
 | (.parameters // {}) as $d
@@ -545,7 +563,7 @@ REQ_PREPARE_JQ=$REQ_JQ_LEAVES'
 | (.files // {}) as $fl
 | ($m == "POST" or $m == "PUT" or $m == "PATCH") as $body
 | (["method", $m],
-   ["url", ((.url // "") as $u
+   ["url", (address as $u
             | ([(.query // {}) | to_entries[] | .key as $k | .value | leaves($k)]
                | map("\(.[0] | @uri)=\(.[1] | @uri)") | join("&")) as $q
             | if $q == "" then $u
@@ -589,7 +607,7 @@ req_prepare_request() {
         esac
     done < <(jq -j "$REQ_PREPARE_JQ" <<<"$1")
     if [[ -z $REQ_P_URL ]]; then
-        req_err 'the request has no "url"; set the "url" field in the file (or edit it with :e)'
+        req_err 'the request has no address; set "host" and "uri" in the file (or edit it with :e)'
         return 1
     fi
 }
@@ -1137,11 +1155,12 @@ req_nav_build_detail() {
 
     REQ_DETAIL_VALID=1
     req_request_fields "$f"
-    if ! req_url_check "$REQ_F_URL"; then
+    if ! req_url_check "$REQ_F_ADDR"; then
         REQ_SCREEN_LINES+=("$(req_notification_bar "invalid address in the url: $REQ_URL_PROBLEM")")
     fi
     REQ_SCREEN_LINES+=("$(req_method_color "$REQ_F_METHOD")$(printf '%-6s' "$REQ_F_METHOD")${c_reset} ${c_bold}$(req_trunc "$REQ_F_NAME" $((cols - 9)))${c_reset}")
-    REQ_SCREEN_LINES+=("  ${c_dim}url${c_reset}  $(req_trunc "$REQ_F_URL" $((width - 5)))")
+    REQ_SCREEN_LINES+=("  ${c_dim}host${c_reset} $(req_trunc "$REQ_F_HOST" $((width - 5)))")      # apart, as they are edited
+    REQ_SCREEN_LINES+=("  ${c_dim}uri${c_reset}  $(req_trunc "$REQ_F_URI" $((width - 5)))")
     if [[ -n $REQ_F_DESC ]]; then
         REQ_F_DESC=${REQ_F_DESC//$'\n'/ }
         REQ_SCREEN_LINES+=("  ${c_dim}desc${c_reset} $(req_trunc "$REQ_F_DESC" $((width - 5)))")
@@ -1564,6 +1583,7 @@ REQ_REPLY_JSON="{}"     # last object built by req_ask_pairs / req_ask_preset
 REQ_PRESET=none         # format chosen by the last req_ask_preset: json, text, html or none
 REQ_LAST_FILE=""        # last request file written by a wizard
 REQ_LAST_DIR=""         # last directory created by a wizard
+REQ_LAST_HOST=""        # host of the last request created or edited in this session: the default of the next Host prompt
 
 req_cancelled() {
     printf 'Cancelled.\n'
@@ -1594,11 +1614,24 @@ req_ask_method() {
     done
 }
 
-req_ask_url() {
+req_ask_host() {
+    local def=$1
     while :; do
-        req_prompt "URL" "${1-}" || return 1
+        req_prompt "Host (e.g. https://api.example.com)" "$def" || return 1
         [[ -n $REQ_REPLY ]] && return 0
-        req_err "the url is required"
+        req_err "the host is required"
+    done
+}
+
+req_ask_uri() {
+    local def=$1
+    while :; do
+        req_prompt "URI (the path, e.g. /users)" "$def" || return 1
+        case $REQ_REPLY in
+            "") req_err "the uri is required" ;;
+            /*|\$\{*) return 0 ;;
+            *) req_err 'the uri must start with "/" (the path of the request, such as /users)' ;;
+        esac
     done
 }
 
@@ -1695,15 +1728,17 @@ req_ask_raw_data() {
 }
 
 req_wizard_new() {
-    local dir=$1 name method url desc="" headers="{}" query="{}" params="{}" raw="" json target
+    local dir=$1 name method host uri desc="" headers="{}" query="{}" params="{}" raw="" json target
     req_ask_name "" || { req_cancelled; return 1; }
     name=$REQ_REPLY
     req_ask_method GET || { req_cancelled; return 1; }
     method=$REQ_REPLY
     target=$dir/$(req_request_filename "$name" "$method")
     [[ ! -e $target ]] || { req_err "$target already exists"; return 1; }
-    req_ask_url "" || { req_cancelled; return 1; }
-    url=$REQ_REPLY
+    req_ask_host "$REQ_LAST_HOST" || { req_cancelled; return 1; }
+    host=$REQ_REPLY
+    req_ask_uri "" || { req_cancelled; return 1; }
+    uri=$REQ_REPLY
 
     if req_confirm "Add optional fields (description, headers, query, parameters)?" n; then
         req_prompt "Description" "" && desc=$REQ_REPLY
@@ -1727,7 +1762,8 @@ req_wizard_new() {
         --arg r "$raw" \
         '{description: $d, headers: $h, query: $q, parameters: $p}
          + (if $r == "" then {} else {raw_data: ($r | fromjson)} end)')
-    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$url" "$json") || return 1
+    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$json") || return 1
+    REQ_LAST_HOST=$host
     printf 'Created %s\n' "$REQ_LAST_FILE"
 }
 
@@ -1736,19 +1772,20 @@ req_edit_show() {
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
-        "  3) url          \(.url)",
-        "  4) description  \(.description // "")",
-        "  5) headers      \((.headers // {}) | count)",
-        "  6) query        \((.query // {}) | count)",
-        "  7) parameters   \((.parameters // {}) | count)",
-        "  8) raw data     \(.raw_data // "" | if . == "" then "none"
+        "  3) host         \(.host // "")",
+        "  4) uri          \(.uri // "")",
+        "  5) description  \(.description // "")",
+        "  6) headers      \((.headers // {}) | count)",
+        "  7) query        \((.query // {}) | count)",
+        "  8) parameters   \((.parameters // {}) | count)",
+        "  9) raw data     \(.raw_data // "" | if . == "" then "none"
                               elif type == "string" then "text, \(length) chars"
                               elif type == "array" then "JSON list, \(length) items"
                               else "JSON object, \(length) keys" end)"' <<<"$1"
 }
 
 req_wizard_edit() {
-    local file=$1 dir json name method url target fields newfile cur ask
+    local file=$1 dir json name method host uri target fields newfile cur ask
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
@@ -1757,26 +1794,28 @@ req_wizard_edit() {
     while :; do
         printf 'Editing %s\n' "${file##*/}"
         req_edit_show "$json"
-        req_prompt "Field to edit (1-8), s to save, q to cancel" "" || { req_cancelled; return 1; }
+        req_prompt "Field to edit (1-9), s to save, q to cancel" "" || { req_cancelled; return 1; }
         case ${REQ_REPLY,,} in
             1) req_ask_name "$(jq -r .name <<<"$json")" &&
                    json=$(jq -c --arg v "$REQ_REPLY" '.name = $v' <<<"$json") ;;
             2) req_ask_method "$(jq -r .method <<<"$json")" &&
                    json=$(jq -c --arg v "$REQ_REPLY" '.method = $v' <<<"$json") ;;
-            3) req_ask_url "$(jq -r .url <<<"$json")" &&
-                   json=$(jq -c --arg v "$REQ_REPLY" '.url = $v' <<<"$json") ;;
-            4) cur=$(jq -r '.description // ""' <<<"$json")
+            3) req_ask_host "$(jq -r '.host // ""' <<<"$json")" &&
+                   json=$(jq -c --arg v "$REQ_REPLY" '.host = $v' <<<"$json") ;;
+            4) req_ask_uri "$(jq -r '.uri // ""' <<<"$json")" &&
+                   json=$(jq -c --arg v "$REQ_REPLY" '.uri = $v' <<<"$json") ;;
+            5) cur=$(jq -r '.description // ""' <<<"$json")
                if req_prompt "Description (- clears)" "$cur"; then
                    [[ $REQ_REPLY == - ]] && REQ_REPLY=""
                    json=$(jq -c --arg v "$REQ_REPLY" '.description = $v' <<<"$json")
                fi ;;
-            5) req_ask_pairs "Headers" "$(jq -c '.headers // {}' <<<"$json")" &&
+            6) req_ask_pairs "Headers" "$(jq -c '.headers // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.headers = $v' <<<"$json") ;;
-            6) req_ask_pairs "Query" "$(jq -c '.query // {}' <<<"$json")" &&
+            7) req_ask_pairs "Query" "$(jq -c '.query // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.query = $v' <<<"$json") ;;
-            7) req_ask_pairs "Parameters" "$(jq -c '.parameters // {}' <<<"$json")" &&
+            8) req_ask_pairs "Parameters" "$(jq -c '.parameters // {}' <<<"$json")" &&
                    json=$(jq -c --argjson v "$REQ_REPLY_JSON" '.parameters = $v' <<<"$json") ;;
-            8) cur=$(jq -c '.raw_data // ""' <<<"$json")
+            9) cur=$(jq -c '.raw_data // ""' <<<"$json")
                [[ $cur == '""' ]] && cur=""
                ask=$(jq -r '[(.headers // {}) | to_entries[] | select(.key | ascii_downcase == "content-type")
                              | .value | tostring | ascii_downcase] as $c
@@ -1790,33 +1829,34 @@ req_wizard_edit() {
                fi ;;
             s|save)
                 name=$(jq -r .name <<<"$json"); method=$(jq -r '.method | ascii_upcase' <<<"$json")
-                url=$(jq -r .url <<<"$json")
+                host=$(jq -r .host <<<"$json"); uri=$(jq -r .uri <<<"$json")
                 target=$dir/$(req_request_filename "$name" "$method")
                 if [[ $target != "$file" && -e $target ]]; then
                     req_err "$target already exists"
                     continue
                 fi
-                fields=$(jq -c 'del(.name, .method, .url)' <<<"$json")
-                newfile=$(req_request_write "$dir" "$name" "$method" "$url" "$fields") || continue
+                fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
+                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || continue
                 [[ $newfile == "$file" ]] || rm -f "$file"
                 REQ_LAST_FILE=$newfile
+                REQ_LAST_HOST=$host
                 printf 'Saved %s\n' "$newfile"
                 return 0 ;;
             q|quit|cancel) req_cancelled; return 1 ;;
-            *) req_err "choose 1-8, s or q" ;;
+            *) req_err "choose 1-9, s or q" ;;
         esac
     done
 }
 
 req_wizard_copy_request() {
-    local file=$1 name=${2-} dir oname method url fields target
+    local file=$1 name=${2-} dir oname method host uri fields target
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot copy an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
     oname=$(req_request_get "$file" name)
     method=$(req_request_get "$file" method); method=${method^^}
-    url=$(req_request_get "$file" url)
-    fields=$(jq -c 'del(.name, .method, .url)' "$file")
+    host=$(req_request_get "$file" host); uri=$(req_request_get "$file" uri)
+    fields=$(jq -c 'del(.name, .method, .host, .uri)' "$file")
 
     if [[ -z $name ]]; then
         while :; do
@@ -1832,7 +1872,7 @@ req_wizard_copy_request() {
         target=$dir/$(req_request_filename "$name" "$method")
         [[ ! -e $target ]] || { req_err "$target already exists"; return 1; }
     fi
-    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$url" "$fields") || return 1
+    REQ_LAST_FILE=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || return 1
     printf 'Created %s\n' "$REQ_LAST_FILE"
 }
 
@@ -2496,7 +2536,7 @@ req_subst() {
     REQ_SUBST_OUT=$out$rest
 }
 
-REQ_SUBST_FIELDS='["url","headers","query","parameters","raw_data","files"]'
+REQ_SUBST_FIELDS='["host","uri","headers","query","parameters","raw_data","files"]'
 
 req_subst_json() {
     local json=$1 env=$2 id=${3-$REQ_PROJECT_ID} key map='{}'
