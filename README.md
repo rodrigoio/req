@@ -261,7 +261,7 @@ Variables live in the central directory (`~/.req`, or `REQ_CONFIG_DIR`), one fol
 
 ```
 # ~/.req/projects/shop/env/dev/vars
-url=https://api.example.com
+host=https://api.example.com
 token=abc123
 ```
 
@@ -283,7 +283,7 @@ token=abc123
 
 Write `${key}` in the `host` and the `uri`, in the values of `headers`, `query` and `parameters`, and in `raw_data` (also inside a JSON body) and `req` replaces it before sending. The value comes from, in this order:
 
-1. the process variable `<ENV>_<KEY>`, both in capitals, hyphens of the environment turned into underscores (`${url}` in `dev` is `DEV_URL`);
+1. the process variable `<ENV>_<KEY>`, both in capitals, hyphens of the environment turned into underscores (`${host}` in `dev` is `DEV_HOST`);
 2. the environment file `env/<env>/vars`.
 
 The environment is the `REQ_ENV` variable, `default` when it is not set. If a key has no value nothing is sent: the error lists every missing key and says which variable or file would define it. `name` and `description`, and the names of properties, are never replaced. There is no way yet to write a literal `${key}` in a request (see TA.14 in `TASKS.md` (in the `req_context` repository)). The url shown when a request runs is the substituted one.

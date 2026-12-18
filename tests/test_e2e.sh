@@ -431,6 +431,65 @@ test_last_host() {
     cd "$ROOT" || return
 }
 
+test_address() {
+    echo "e2e: the host and the uri of a request, through the real binary"
+    command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
+    [[ -s $TMP/port ]] || { echo "  skip the mock server of test_flow is not running"; return; }
+    local work=$TMP/addr port port2 pid2 out state file
+    port=$(<"$TMP/port")
+    python3 -I "$ROOT/tests/mock_server.py" >"$TMP/port2" 2>/dev/null &
+    pid2=$!
+    for _ in {1..50}; do [[ -s $TMP/port2 ]] && break; sleep 0.1; done
+    [[ -s $TMP/port2 ]] || { echo "  skip the second mock server did not start"; kill "$pid2" 2>/dev/null; return; }
+    port2=$(<"$TMP/port2")
+    mkdir -p "$work" && cd "$work" || return
+    $REQ init >/dev/null 2>&1
+    state=$REQ_CONFIG_DIR/projects/addr; file=$work/ping.get.json
+    printf 'restore_cursor=no\n' >"$state/config"
+
+    # 1. :n asks the host and the uri apart; the details show them on two lines
+    out=$(menu "$(cmd n)" "ping"$'\r' "GET"$'\r' "http://127.0.0.1:$port"$'\r' "/echo?q=1"$'\r' "n"$'\r' "$ENTER" "$(cmd q)")
+    assert_eq "http://127.0.0.1:$port|/echo?q=1" "$(jq -r '"\(.host)|\(.uri)"' "$file")" ":n wrote the host and the uri it was given"
+    assert_eq "" "$(jq -r '.url // ""' "$file")" "and no url"
+    assert_contains "host http://127.0.0.1:$port" "$out" "the details show the host"
+    assert_contains "uri  /echo?q=1" "$out" "and the uri on the next line"
+
+    # 2. run from the menu: the request goes to the two joined, and the response arrives
+    out=$(menu "$ENTER" "$ENTER" "$(cmd q)")
+    assert_contains "GET http://127.0.0.1:$port/echo?q=1" "$out" "the request goes to the host and the uri joined"
+    assert_contains "HTTP 200" "$out" "and the response arrives"
+    out=$($REQ run "$file" 2>&1); assert_eq "0" "$?" "req run sends it too"
+    assert_contains '"q": [' "$out" "with the querystring of the uri"
+
+    # 3. :e, field 4: only the uri changes; the host stays
+    out=$(menu "$(cmd e)" "4"$'\r' "/echo?q=2"$'\r' "s"$'\r' "$(cmd q)")
+    assert_contains "saved ping.get.json" "$out" ":e saves the request"
+    assert_eq "http://127.0.0.1:$port|/echo?q=2" "$(jq -r '"\(.host)|\(.uri)"' "$file")" "the uri changed and the host stayed"
+
+    # 4. the host kept in a variable: two environments, two places
+    # shellcheck disable=SC2016  # a placeholder, literal text
+    jq '.host="${host}"' "$file" >"$work/ping.tmp" && mv "$work/ping.tmp" "$file"
+    printf 'host=http://127.0.0.1:%s\n' "$port" >"$state/env/default/vars"
+    mkdir -p "$state/env/dev"; printf 'host=http://127.0.0.1:%s\n' "$port2" >"$state/env/dev/vars"
+    out=$(menu "$ENTER" "$ENTER" "$(cmd q)")
+    assert_contains "GET http://127.0.0.1:$port/echo?q=2" "$out" "in default the host is the one of default"
+    assert_contains "HTTP 200" "$out" "and it answers"
+    out=$(menu "$(cmd env dev)" "$ENTER" "$ENTER" "$(cmd q)")
+    assert_contains "GET http://127.0.0.1:$port2/echo?q=2" "$out" "in dev the same request goes to the host of dev"
+    assert_contains "HTTP 200" "$out" "and it answers too"
+    out=$(REQ_ENV=dev $REQ run "$file" 2>&1); assert_eq "0" "$?" "req run follows REQ_ENV"
+    # shellcheck disable=SC2016  # a placeholder, literal text
+    assert_eq '${host}' "$(jq -r .host "$file")" "and the file keeps the placeholder, not the value"
+
+    # 5. :cp: the copy has the host and the uri
+    out=$(menu "$(cmd cp ping-copy)" "$(cmd q)")
+    assert_contains "copied to ping-copy.get.json" "$out" ":cp makes the copy"
+    assert_eq "$(jq -c 'del(.name)' "$file")" "$(jq -c 'del(.name)' "$work/ping-copy.get.json")" "and it has the host and the uri of the original"
+
+    kill "$pid2" 2>/dev/null
+    cd "$ROOT" || return
+}
+
 test_headers() {
     echo "e2e: headers are typed as key=value, like query and parameters"
     command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
@@ -604,6 +663,7 @@ test_response_view
 test_environments
 test_vars
 test_last_host
+test_address
 test_headers
 test_start_clear
 test_usability_release

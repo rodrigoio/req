@@ -67,6 +67,20 @@ req_ask_uri() {
     done
 }
 
+# req_ask_uri <default> - asks for the uri of a request, the path with its optional query (/users?active=1). It is
+# required and starts with "/" or with a ${key}; any other answer is asked again. The caller gives the default.
+req_ask_uri() {
+    local def=$1
+    while :; do
+        req_prompt "URI (the path, e.g. /users)" "$def" || return 1
+        case $REQ_REPLY in
+            "") req_err "the uri is required" ;;
+            /*|\$\{*) return 0 ;;
+            *) req_err 'the uri must start with "/" (the path of the request, such as /users)' ;;
+        esac
+    done
+}
+
 # shellcheck disable=SC2034  # REQ_ADDR_HOST and REQ_ADDR_URI are read by the callers
 # req_split_address <url> - splits an address typed as one text into REQ_ADDR_HOST and REQ_ADDR_URI (no subshell).
 # The host is what comes before the path: the scheme, if there is "://", and the authority up to the first "/",
