@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Save the requests made or changed in the menu (`:n`, `:e`, `:cp`, `:d`) with `host` and `uri`: the address typed is
   split at the first `/` after the host, and a request that still has a `url` is saved split.
 
+### Changed
+
+- Show the `host` and the `uri` of a request on two lines in its details, in place of the `url` line. A request
+  that still has a `url` shows it as before. The warning at the top about an address that cannot be used judges the two
+  joined.
+
 ## [0.6.1] - 2026-11-23
 
 ### Added

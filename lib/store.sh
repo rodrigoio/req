@@ -27,13 +27,14 @@ def leaves($p):
 
 # jq definition shared by the request preparation and the display: the address of a request, on the request
 # object. It is "host" and "uri" joined (one "/" at the junction when the host ends with one and the uri starts
-# with one), or the "url" of a request that still has it. The only place where the two are joined.
+# with one; the slashes of a "://" are not the host's own, so a host that is only a scheme is left as it is and
+# the address check names it), or the "url" of a request that still has it. The only place where the two are joined.
 # shellcheck disable=SC2016  # a jq program: the $variables are jq's, not the shell's
 REQ_JQ_ADDRESS='
 def address:
     (.uri // "") as $u
     | if has("host") then
-        ((.host // "") | if endswith("/") and ($u | startswith("/")) then rtrimstr("/") else . end) + $u
+        ((.host // "") | if endswith("/") and (endswith("://") | not) and ($u | startswith("/")) then rtrimstr("/") else . end) + $u
       else (.url // "") end;
 '
 
