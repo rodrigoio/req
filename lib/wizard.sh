@@ -67,6 +67,36 @@ req_ask_uri() {
     done
 }
 
+# req_ask_uri <default> - asks for the uri of a request, the path with its optional query (/users?active=1). It is
+# required and starts with "/" or with a ${key}; any other answer is asked again. The caller gives the default.
+req_ask_uri() {
+    local def=$1
+    while :; do
+        req_prompt "URI (the path, e.g. /users)" "$def" || return 1
+        case $REQ_REPLY in
+            "") req_err "the uri is required" ;;
+            /*|\$\{*) return 0 ;;
+            *) req_err 'the uri must start with "/" (the path of the request, such as /users)' ;;
+        esac
+    done
+}
+
+# shellcheck disable=SC2034  # REQ_ADDR_HOST and REQ_ADDR_URI are read by the callers
+# req_split_address <url> - splits an address typed as one text into REQ_ADDR_HOST and REQ_ADDR_URI (no subshell).
+# The host is what comes before the path: the scheme, if there is "://", and the authority up to the first "/",
+# "?" or "#"; the uri is the rest, with a "/" put before it when it starts with "?" or "#", and "/" alone when
+# there is nothing after the host. A ${key} placeholder has no "/" in it, so a host kept in a variable splits too.
+req_split_address() {
+    local url=$1 head="" rest=$1 auth
+    if [[ $url == *"://"* ]]; then head=${url%%://*}://; rest=${url#*://}; fi
+    auth=${rest%%[/?#]*}
+    REQ_ADDR_HOST=$head$auth
+    REQ_ADDR_URI=${rest#"$auth"}
+    [[ -n $REQ_ADDR_URI ]] || REQ_ADDR_URI=/
+    [[ $REQ_ADDR_URI == /* ]] || REQ_ADDR_URI=/$REQ_ADDR_URI
+    return 0
+}
+
 req_preset_headers() {
     local ct
     case $1 in
@@ -215,7 +245,7 @@ req_wizard_new() {
 }
 
 req_edit_show() {
-    jq -r '
+    jq -r "$REQ_JQ_ADDRESS"'
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
@@ -239,6 +269,10 @@ req_wizard_edit() {
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
     json=$(<"$file")
+    if jq -e 'has("url")' >/dev/null <<<"$json"; then       # a request that still has the url: split it
+        req_split_address "$(jq -r .url <<<"$json")"
+        json=$(jq -c --arg h "$REQ_ADDR_HOST" --arg u "$REQ_ADDR_URI" 'del(.url) | .host = $h | .uri = $u' <<<"$json")
+    fi
 
     while :; do
         printf 'Editing %s\n' "${file##*/}"
