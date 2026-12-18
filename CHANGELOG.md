@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-18
+
+### Fixed
+
+- Get, with `release/req.sh`, the same code that was tested: the file of `0.7.0` was built before the last changes of
+  the source and differed from it in three places (the split of a typed address, the address helpers of the `:e`
+  screen and the handling of a leftover `url` in `:e`). No change was found in what a user sees, and `0.7.1` makes the
+  file equal to its source.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added
@@ -184,7 +193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the verbose mode (`:v`).
 - Show the installed version with `req --version`.
 
-[unreleased]: https://github.com/rodrigoio/req/compare/v0.7.0...HEAD
+[unreleased]: https://github.com/rodrigoio/req/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/rodrigoio/req/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/rodrigoio/req/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/rodrigoio/req/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/rodrigoio/req/compare/v0.5.2...v0.6.0
