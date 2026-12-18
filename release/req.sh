@@ -1635,6 +1635,17 @@ req_ask_uri() {
     done
 }
 
+req_split_address() {
+    local url=$1 head="" rest=$1 auth
+    if [[ $url == *"://"* ]]; then head=${url%%://*}://; rest=${url#*://}; fi
+    auth=${rest%%[/?#]*}
+    REQ_ADDR_HOST=$head$auth
+    REQ_ADDR_URI=${rest#"$auth"}
+    [[ -n $REQ_ADDR_URI ]] || REQ_ADDR_URI=/
+    [[ $REQ_ADDR_URI == /* ]] || REQ_ADDR_URI=/$REQ_ADDR_URI
+    return 0
+}
+
 req_preset_headers() {
     local ct
     case $1 in
@@ -1768,7 +1779,7 @@ req_wizard_new() {
 }
 
 req_edit_show() {
-    jq -r '
+    jq -r "$REQ_JQ_ADDRESS"'
         def count: length | if . == 1 then "1 entry" else "\(.) entries" end;
         "  1) name         \(.name)",
         "  2) method       \(.method)",
@@ -1790,6 +1801,10 @@ req_wizard_edit() {
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
     json=$(<"$file")
+    if jq -e 'has("url")' >/dev/null <<<"$json"; then       # a request that still has the url: split it
+        req_split_address "$(jq -r .url <<<"$json")"
+        json=$(jq -c --arg h "$REQ_ADDR_HOST" --arg u "$REQ_ADDR_URI" 'del(.url) | .host = $h | .uri = $u' <<<"$json")
+    fi
 
     while :; do
         printf 'Editing %s\n' "${file##*/}"
