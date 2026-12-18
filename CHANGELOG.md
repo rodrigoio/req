@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Ask the `Host` and the `URI` apart in `:n`, in place of one `URL`: the host offers the last one used in the session,
+  so it is typed once and only the URI changes from one request to the next. Both are required, and the URI must
+  start with `/` or a `${key}`.
 - Show the `host` and the `uri` of a request on two lines in its details, in place of the `url` line. A request
   that still has a `url` shows it as before. The warning at the top about an address that cannot be used judges the two
   joined.
