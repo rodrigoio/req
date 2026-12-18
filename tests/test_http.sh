@@ -41,7 +41,7 @@ test_url() {
     assert_eq "http://x/a?z=9&b=1" "$(req_build_url '{"url":"http://x/a?z=9","query":{"b":1}}')" "uses & when there is already a ?"
     assert_eq "http://x/a" "$(req_build_url '{"url":"http://x/a"}')" "no query"
     local out; out=$(req_build_url '{"method":"GET"}' 2>&1); assert_eq "1" "$?" "a missing url fails"
-    assert_contains '"url"' "$out" "error names the url field"
+    assert_contains 'no address' "$out" "error says there is no address"
 }
 
 test_nested_query() {
@@ -601,7 +601,27 @@ test_run_bad_address() {
     assert_eq "" "$REQ_NOTIFICATION_WARN" "req run, outside the menu, is unchanged"
 }
 
+# shellcheck disable=SC2016  # the placeholders in the single quotes are literal text, not expansions
+test_address() {
+    echo "http: host and uri"
+    assert_eq "http://x/a" "$(req_build_url '{"host":"http://x","uri":"/a"}')" "the address is the host and the uri"
+    assert_eq "http://x/a" "$(req_build_url '{"host":"http://x/","uri":"/a"}')" "one slash at the junction when both have it"
+    assert_eq "http://x//a" "$(req_build_url '{"host":"http://x//","uri":"/a"}')" "only one is dropped, the rest is the user's"
+    assert_eq "http://x/v1/a" "$(req_build_url '{"host":"http://x/v1","uri":"/a"}')" "a base path in the host"
+    assert_eq "http://x:8080/a/b" "$(req_build_url '{"host":"http://x:8080","uri":"/a/b"}')" "a port in the host"
+    assert_eq 'http://x${p}' "$(req_build_url '{"host":"http://x","uri":"${p}"}')" "a placeholder uri is joined as it is (it is resolved before the request is built)"
+    assert_eq "http://x/a?b=1&c=a%20b" "$(req_build_url '{"host":"http://x","uri":"/a","query":{"b":1,"c":"a b"}}')" "the query is appended to the address"
+    assert_eq "http://x/a?z=9&b=1" "$(req_build_url '{"host":"http://x","uri":"/a?z=9","query":{"b":1}}')" "with & when the uri has a query already"
+    assert_eq "http://x/a" "$(req_build_url '{"host":"http://x","uri":"/a","url":""}')" "an empty url beside them is ignored by the address"
+    local out; out=$(req_build_url '{"method":"GET"}' 2>&1); assert_eq "1" "$?" "a request with no address fails"
+    assert_contains '"host" and "uri"' "$out" "and the error names the two fields"
+    req_build_curl_args '{"method":"get","host":"http://x","uri":"/a","query":{"b":1}}'
+    assert_eq "http://x/a?b=1" "$REQ_P_URL" "the prepared request carries the whole address"
+    assert_eq "http://x/a?b=1" "${REQ_CURL_ARGS[${#REQ_CURL_ARGS[@]}-1]}" "and it is the last curl argument"
+}
+
 test_url
+test_address
 test_nested_query
 test_args
 test_timing

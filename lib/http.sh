@@ -17,12 +17,12 @@ REQ_VERBOSE=${REQ_VERBOSE:-0}   # 1: show what is sent (>>) and received (<<); :
 # because it can contain any character except a line break.
 REQ_CURL_FORMAT=$'\n%{http_code}|%{time_namelookup}|%{time_connect}|%{time_appconnect}|%{time_pretransfer}|%{time_starttransfer}|%{time_total}|%{content_type}'
 
-# Request preparation in one jq call, as "tag NUL value NUL" records: method, url with the url-encoded
-# querystring, headers, timeout, follow, insecure and the body, which exists only for POST, PUT and PATCH. A
-# non-empty raw_data is the body ("raw", plus "rawjson" for an object or list) and wins over parameters,
+# Request preparation in one jq call, as "tag NUL value NUL" records: method, the address (host and uri joined, see
+# REQ_JQ_ADDRESS) with the url-encoded querystring, headers, timeout, follow, insecure and the body, which exists
+# only for POST, PUT and PATCH. A non-empty raw_data is the body ("raw", plus "rawjson" for an object or list) and wins over parameters,
 # which otherwise come out as form pairs, and files.
 # shellcheck disable=SC2016  # a jq program: the $variables are jq's, not the shell's
-REQ_PREPARE_JQ=$REQ_JQ_LEAVES'
+REQ_PREPARE_JQ=$REQ_JQ_LEAVES$REQ_JQ_ADDRESS'
 ((.method // "") | ascii_upcase) as $m
 | (.headers // {}) as $h
 | (.parameters // {}) as $d
@@ -33,7 +33,7 @@ REQ_PREPARE_JQ=$REQ_JQ_LEAVES'
 | (.files // {}) as $fl
 | ($m == "POST" or $m == "PUT" or $m == "PATCH") as $body
 | (["method", $m],
-   ["url", ((.url // "") as $u
+   ["url", (address as $u
             | ([(.query // {}) | to_entries[] | .key as $k | .value | leaves($k)]
                | map("\(.[0] | @uri)=\(.[1] | @uri)") | join("&")) as $q
             | if $q == "" then $u
@@ -57,7 +57,7 @@ REQ_P_METHOD=""; REQ_P_URL=""; REQ_P_HEADERS=(); REQ_P_HASCTYPE=false
 REQ_P_RAW=""; REQ_P_RAWSET=0; REQ_P_RAWJSON=false; REQ_P_FORM=(); REQ_P_TIMEOUT=""; REQ_P_FOLLOW=false; REQ_P_INSECURE=false; REQ_P_FILES=()
 REQ_REQUEST_DIR=""      # folder of the request file; relative paths in "files" start here
 
-# req_prepare_request <json> - fills REQ_P_* from the request. Fails without a url.
+# req_prepare_request <json> - fills REQ_P_* from the request. Fails without an address.
 req_prepare_request() {
     local tag val
     REQ_P_METHOD=""; REQ_P_URL=""; REQ_P_HEADERS=(); REQ_P_HASCTYPE=false
@@ -78,7 +78,7 @@ req_prepare_request() {
         esac
     done < <(jq -j "$REQ_PREPARE_JQ" <<<"$1")
     if [[ -z $REQ_P_URL ]]; then
-        req_err 'the request has no "url"; set the "url" field in the file (or edit it with :e)'
+        req_err 'the request has no address; set "host" and "uri" in the file (or edit it with :e)'
         return 1
     fi
 }
