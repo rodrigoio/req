@@ -3,7 +3,7 @@
 
 # ==== version.sh
 
-REQ_VERSION="0.7.0"
+REQ_VERSION="0.7.1"
 
 # ==== lib/core.sh
 
