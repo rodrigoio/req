@@ -3,12 +3,14 @@
 
 # ==== version.sh
 
-REQ_VERSION="0.7.1"
+REQ_VERSION="0.8.0"
 
 # ==== lib/core.sh
 
 REQ_REQUIRED_BASH_MAJOR=4
 REQ_REQUIRED_CMDS=(curl jq)
+
+declare -gA REQ_MIN_VERSION=([bash]=4.4 [curl]=7.61.0 [jq]=1.6)
 
 req_err() {
     printf 'req: error: %s\n' "$*" >&2
@@ -57,11 +59,54 @@ req_missing_deps() {
     done
 }
 
+req_version_number() {
+    [[ $1 =~ ([0-9]+(\.[0-9]+)*) ]] || return 1
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+req_version_ge() {
+    local -a have want
+    local i n x y
+    IFS=. read -ra have <<<"$1"
+    IFS=. read -ra want <<<"$2"
+    n=${#have[@]}
+    (( ${#want[@]} > n )) && n=${#want[@]}
+    for (( i = 0; i < n; i++ )); do
+        x=$((10#${have[i]:-0})); y=$((10#${want[i]:-0}))
+        (( x > y )) && return 0
+        (( x < y )) && return 1
+    done
+    return 0
+}
+
+req_dep_version() {
+    local out
+    case $1 in
+        bash) req_version_number "$BASH_VERSION" ;;
+        curl) out=$(curl --version 2>/dev/null); req_version_number "${out%%$'\n'*}" ;;
+        jq)   out=$(jq --version 2>/dev/null); req_version_number "$out" ;;
+        *)    return 1 ;;
+    esac
+}
+
 req_check_deps() {
     local missing
     missing=$(req_missing_deps)
     [[ -z $missing ]] && return 0
     req_die "missing dependencies: $(req_color orange)${missing//$'\n'/ }$(req_color reset)"
+}
+
+req_check_versions() {
+    local dep found min lines=""
+    for dep in bash "${REQ_REQUIRED_CMDS[@]}"; do
+        min=${REQ_MIN_VERSION[$dep]-}
+        [[ -n $min ]] || continue
+        found=$(req_dep_version "$dep") || continue
+        req_version_ge "$found" "$min" && continue
+        lines+=$'\n'"  $(req_color orange)$dep$(req_color reset): found $found, $min or newer is required"
+    done
+    [[ -z $lines ]] && return 0
+    req_die "incompatible dependencies, req does not run with them (the oldest versions it is tested with):$lines"
 }
 
 req_editor() {
@@ -913,7 +958,7 @@ REQ_NAV_ROOT=""         # the menu root: the workspace of the project (set only 
 REQ_CUR_DIR=""          # directory being shown ("" = project root)
 REQ_STACK_DIR=()        # navigation stack: previous directories and selections
 REQ_STACK_SEL=()
-REQ_VIEW=list           # list | detail | help | config | env
+REQ_VIEW=list           # list | detail | help | config | flags | env
 REQ_DETAIL_FILE=""
 REQ_DETAIL_VALID=0
 REQ_ENV_SEL=0           # selected row of the environment menu, an index of REQ_ENV_CHOICES
@@ -1229,6 +1274,18 @@ req_nav_build_config() {
     REQ_SCREEN_LINES+=("${c_dim}Change one with :config key=value (:config -g key=value for the global file)${c_reset}")
 }
 
+req_nav_build_flags() {
+    local cols line c_dim c_bold c_reset
+    cols=$(req_term_cols)
+    c_dim=$(req_color dim); c_bold=$(req_color bold); c_reset=$(req_color reset)
+    REQ_SCREEN_LINES=("${c_bold}req${c_reset} flags"); REQ_SCREEN_EXTRA=0
+    while IFS= read -r line; do
+        line=$(req_trunc "$line" $((cols - 1)))
+        if [[ $line == "  "* ]]; then REQ_SCREEN_LINES+=("$line")
+        else REQ_SCREEN_LINES+=("${c_dim}${line}${c_reset}"); fi
+    done < <(req_flags_text)
+}
+
 req_nav_build_env() {
     local total=$(( ${#REQ_ENV_CHOICES[@]} + 1 )) cols rows visible i end width label inuse current=${REQ_ENV:-default}
     local c_dim c_bold c_reset c_sel
@@ -1359,8 +1416,8 @@ req_nav_handle() {
         req_cmd_key "$key"
         return 0
     fi
-    if [[ $REQ_VIEW == help || $REQ_VIEW == config ]]; then
-        REQ_VIEW=$REQ_HELP_BACK     # any key closes the help and the settings
+    if [[ $REQ_VIEW == help || $REQ_VIEW == config || $REQ_VIEW == flags ]]; then
+        REQ_VIEW=$REQ_HELP_BACK     # any key closes the help, the settings and the flags
         return 0
     fi
     if [[ $REQ_VIEW == env ]]; then
@@ -1413,6 +1470,7 @@ req_nav_run() {
                 detail) req_nav_build_detail ;;
                 help)   req_nav_build_help ;;
                 config) req_nav_build_config ;;
+                flags)  req_nav_build_flags ;;
                 env)    req_nav_build_env ;;
                 *)      req_nav_build_list ;;
             esac
@@ -1795,8 +1853,53 @@ req_edit_show() {
                               else "JSON object, \(length) keys" end)"' <<<"$1"
 }
 
+req_wizard_clear() {
+    [[ -t 1 ]] && printf '\033[H\033[2J'
+    return 0
+}
+
+req_wizard_edit_manual() {
+    local file=$1 dir base scratch work json="" err name method host uri fields target newfile status
+    dir=$(dirname "$file"); base=$(basename "$file")
+    scratch=$(mktemp -d) || { req_err "cannot make a scratch directory"; return 1; }
+    work=$scratch/$base
+    cp -- "$file" "$work" || { rm -rf "$scratch"; req_err "cannot read $file"; return 1; }
+    while :; do
+        req_edit_file "$work" vim nano; status=$?
+        case $status in
+            2) rm -rf "$scratch"
+               req_err "no editor found (tried \$VISUAL, \$EDITOR, vim and nano): set \$EDITOR, or turn config_manual off"
+               return 1 ;;
+            1) rm -rf "$scratch"; req_err "the editor failed; $(req_abs_path "$file") is as it was"; return 1 ;;
+        esac
+        if cmp -s -- "$file" "$work"; then rm -rf "$scratch"; printf 'No changes.\n'; return 1; fi
+        if ! json=$(jq -c 'if type == "object" then . else error("the root must be a JSON object") end' "$work" 2>&1); then
+            err=${json//$'\n'/ }; err=${err#jq: error (at *): }
+            req_err "$(req_abs_path "$file"): invalid JSON: ${err//$work/the edit}"
+        else
+            name=$(jq -r '.name // ""' <<<"$json"); method=$(jq -r '.method // ""' <<<"$json")
+            host=$(jq -r '.host // ""' <<<"$json"); uri=$(jq -r '.uri // ""' <<<"$json")
+            fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
+            target=$dir/$(req_request_filename "$name" "$method")
+            if [[ $target != "$file" && -e $target ]]; then
+                req_err "$target already exists"
+            elif newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields"); then
+                [[ $newfile == "$file" ]] || rm -f "$file"
+                REQ_LAST_FILE=$newfile
+                REQ_LAST_HOST=$host
+                rm -rf "$scratch"
+                printf 'Saved %s\n' "$newfile"
+                return 0
+            fi
+        fi
+        req_prompt "Enter edits again, q drops the edit" "" || { rm -rf "$scratch"; req_cancelled; return 1; }
+        if [[ ${REQ_REPLY,,} == q ]]; then rm -rf "$scratch"; req_cancelled; return 1; fi
+    done
+}
+
 req_wizard_edit() {
-    local file=$1 dir json name method host uri target fields newfile cur ask
+    local file=$1 dir json name method host uri target fields newfile cur ask clear=1
+    if [[ $(req_config_get config_manual) == yes ]]; then req_wizard_edit_manual "$file"; return; fi
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }
@@ -1807,6 +1910,8 @@ req_wizard_edit() {
     fi
 
     while :; do
+        (( clear )) && req_wizard_clear
+        clear=1
         printf 'Editing %s\n' "${file##*/}"
         req_edit_show "$json"
         req_prompt "Field to edit (1-9), s to save, q to cancel" "" || { req_cancelled; return 1; }
@@ -1848,17 +1953,18 @@ req_wizard_edit() {
                 target=$dir/$(req_request_filename "$name" "$method")
                 if [[ $target != "$file" && -e $target ]]; then
                     req_err "$target already exists"
+                    clear=0
                     continue
                 fi
                 fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
-                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || continue
+                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || { clear=0; continue; }
                 [[ $newfile == "$file" ]] || rm -f "$file"
                 REQ_LAST_FILE=$newfile
                 REQ_LAST_HOST=$host
                 printf 'Saved %s\n' "$newfile"
                 return 0 ;;
             q|quit|cancel) req_cancelled; return 1 ;;
-            *) req_err "choose 1-9, s or q" ;;
+            *) req_err "choose 1-9, s or q"; clear=0 ;;
         esac
     done
 }
@@ -2029,12 +2135,19 @@ REQ_HELP_ROWS=(
     ":log [yes|no]|switch the log of requests and responses in this session (setting: log)"
     ":v [yes|no]|switch the verbose mode (>> sent, << received) in this session (REQ_VERBOSE)"
     ":config [-g] [key=value]|show the settings, or change one (this project's; -g: global ~/.req/config)"
+    ":flags|every setting and environment variable, with what it does"
     ":h|this help (alias :help)"
     ":q|quit (alias :quit)"
     "Outside the menu"
     "req log|follow the project's log from another terminal (tail -F)"
+    "req --help|usage and every setting and environment variable"
 )
 REQ_HELP_BACK=list      # view to return to when the help screen closes
+
+req_nav_flags() {
+    REQ_HELP_BACK=$REQ_VIEW
+    REQ_VIEW=flags
+}
 
 req_nav_help() {
     REQ_HELP_BACK=$REQ_VIEW
@@ -2085,6 +2198,7 @@ req_cmd_run() {
         env)          req_cmd_env "$arg" ;;
         var|vars)     req_cmd_vars "$arg" ;;
         config)       req_cmd_config "$arg" ;;
+        flags)        req_nav_flags ;;
         log)          req_cmd_log "$arg" ;;
         v|verbose)    req_cmd_verbose "$arg" ;;
         h|help)       req_nav_help ;;
@@ -2910,7 +3024,7 @@ req_project_workspace() {
 
 # ==== lib/config.sh
 
-REQ_CONFIG_KEYS=(time_stats time_stat_total restore_cursor log log_request_limit max_redirects)
+REQ_CONFIG_KEYS=(time_stats time_stat_total restore_cursor log log_request_limit max_redirects config_manual)
 declare -gA REQ_CONFIG_TYPE=(
     [time_stats]=bool
     [time_stat_total]=bool
@@ -2918,6 +3032,7 @@ declare -gA REQ_CONFIG_TYPE=(
     [log]=bool
     [log_request_limit]=int
     [max_redirects]=int
+    [config_manual]=bool
 )
 declare -gA REQ_CONFIG_DEFAULT=(
     [time_stats]=yes
@@ -2926,6 +3041,7 @@ declare -gA REQ_CONFIG_DEFAULT=(
     [log]=no
     [log_request_limit]=500
     [max_redirects]=10
+    [config_manual]=no
 )
 declare -gA REQ_CONFIG_DESC=(
     [time_stats]="show the timing profile after a request runs"
@@ -2934,6 +3050,19 @@ declare -gA REQ_CONFIG_DESC=(
     [log]="write the requests and responses to the project's log"
     [log_request_limit]="lines kept in the log, the oldest go first (0: no limit)"
     [max_redirects]="most redirects followed by a request with follow_redirects"
+    [config_manual]="edit a request in your editor (\$VISUAL, \$EDITOR) with :e, instead of the field menu"
+)
+
+REQ_FLAG_VARS=(
+    "REQ_ENV|default|the environment in use, whose vars file fills \${key} (:env changes it for the session)"
+    "REQ_CONFIG_DIR|~/.req|the central directory: the global config, the projects and their environments"
+    "REQ_TIMEOUT|60|seconds a request may take when it has no timeout of its own"
+    "REQ_CONNECT_TIMEOUT|10|seconds allowed to connect"
+    "REQ_VERBOSE|0|1 shows each request sent (>>) and response received (<<); :v switches it"
+    "VISUAL|-|the editor of :vars, of the raw data and, with config_manual=yes, of :e (it wins over EDITOR)"
+    "EDITOR|-|the editor when VISUAL is not set; without both, vim or nano"
+    "PAGER|less|the pager of the response view (v)"
+    "NO_COLOR|-|any value turns the colors off"
 )
 
 declare -gA REQ_CONFIG=()       # values of the loaded files (key -> value)
@@ -3013,6 +3142,29 @@ req_config_load_file() {
 req_config_get() {
     req_config_known "$1" || return 1
     printf '%s\n' "${REQ_CONFIG[$1]-${REQ_CONFIG_DEFAULT[$1]}}"
+}
+
+req_flags_text() {
+    local key w=0 dw=0 kind row name def desc
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        (( ${#key} > w )) && w=${#key}
+        (( ${#REQ_CONFIG_DEFAULT[$key]} > dw )) && dw=${#REQ_CONFIG_DEFAULT[$key]}
+    done
+    for row in "${REQ_FLAG_VARS[@]}"; do
+        name=${row%%|*}; def=${row#*|}; def=${def%%|*}
+        (( ${#name} > w )) && w=${#name}
+        (( ${#def} > dw )) && dw=${#def}
+    done
+    printf 'Settings (:config, or key=value in ~/.req/config and in the project'"'"'s config)\n'
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        case ${REQ_CONFIG_TYPE[$key]} in bool) kind="yes|no" ;; *) kind="number" ;; esac
+        printf '  %-*s  %-6s  default %-*s  %s\n' "$w" "$key" "$kind" "$dw" "${REQ_CONFIG_DEFAULT[$key]}" "${REQ_CONFIG_DESC[$key]}"
+    done
+    printf 'Environment variables\n'
+    for row in "${REQ_FLAG_VARS[@]}"; do
+        name=${row%%|*}; row=${row#*|}; def=${row%%|*}; desc=${row#*|}
+        printf '  %-*s  %-6s  default %-*s  %s\n' "$w" "$name" "" "$dw" "$def" "$desc"
+    done
 }
 
 # ==== lib/log.sh
@@ -3114,11 +3266,12 @@ main() {
 
     case ${1-} in
         -v|--version) printf 'req %s\n' "$REQ_VERSION"; return 0 ;;
-        -h|--help)    req_usage; return 0 ;;
+        -h|--help)    req_usage; printf '\n'; req_flags_text; return 0 ;;
     esac
 
     req_check_bash
     req_check_deps
+    req_check_versions
     req_setup_traps
     if [[ -z ${1-} && -t 0 && -t 1 ]]; then REQ_NOTIFICATION_ACTIVE=1; fi
     req_config_load || true     # warnings only: a bad setting never stops req
