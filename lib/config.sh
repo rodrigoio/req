@@ -6,7 +6,7 @@
 # warning with the absolute path and the line number, and is ignored.
 
 # Known keys, in listing order. Types: bool (yes or no), int (a whole number, 0 or more).
-REQ_CONFIG_KEYS=(time_stats time_stat_total restore_cursor log log_request_limit max_redirects)
+REQ_CONFIG_KEYS=(time_stats time_stat_total restore_cursor log log_request_limit max_redirects config_manual)
 declare -gA REQ_CONFIG_TYPE=(
     [time_stats]=bool
     [time_stat_total]=bool
@@ -14,6 +14,7 @@ declare -gA REQ_CONFIG_TYPE=(
     [log]=bool
     [log_request_limit]=int
     [max_redirects]=int
+    [config_manual]=bool
 )
 declare -gA REQ_CONFIG_DEFAULT=(
     [time_stats]=yes
@@ -22,6 +23,7 @@ declare -gA REQ_CONFIG_DEFAULT=(
     [log]=no
     [log_request_limit]=500
     [max_redirects]=10
+    [config_manual]=no
 )
 # shellcheck disable=SC2034  # read by :config
 declare -gA REQ_CONFIG_DESC=(
@@ -31,6 +33,7 @@ declare -gA REQ_CONFIG_DESC=(
     [log]="write the requests and responses to the project's log"
     [log_request_limit]="lines kept in the log, the oldest go first (0: no limit)"
     [max_redirects]="most redirects followed by a request with follow_redirects"
+    [config_manual]="edit a request in your editor (\$VISUAL, \$EDITOR) with :e, instead of the field menu"
 )
 
 declare -gA REQ_CONFIG=()       # values of the loaded files (key -> value)

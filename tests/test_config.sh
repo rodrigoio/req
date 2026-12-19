@@ -123,9 +123,27 @@ test_local() {
     REQ_PROJECT_ID=""
 }
 
+test_config_manual() {
+    echo "config: config_manual"
+    local lf
+    REQ_PROJECT_ID=shop; lf=$(req_config_local_file); mkdir -p "$(dirname "$lf")"; rm -f "$lf"
+    cfg ""
+    req_config_load; assert_eq "no" "$(req_config_get config_manual)" "off by default: :e keeps the field menu"
+    cfg 'config_manual=yes'
+    req_config_load; assert_eq "yes" "$(req_config_get config_manual)" "the global file turns it on"
+    printf 'config_manual=no\n' >"$lf"
+    req_config_load; assert_eq "no" "$(req_config_get config_manual)" "the project's value wins"
+    printf 'config_manual=maybe\n' >"$lf"
+    out=$(req_config_load 2>&1); assert_contains "config_manual" "$out" "a value that is not yes or no is a warning naming the key"
+    req_config_load 2>/dev/null; assert_eq "yes" "$(req_config_get config_manual)" "and is ignored: the global value stays"
+    assert_contains "editor" "${REQ_CONFIG_DESC[config_manual]}" "the description says it is about the editor"
+    rm -f "$lf"; cfg ""; REQ_PROJECT_ID=""
+}
+
 test_table
 test_load
 test_problems
 test_int_file
 test_local
+test_config_manual
 test_summary
