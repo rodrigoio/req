@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   curl 7.61 and jq 1.6, those of RHEL 8): the message names each dependency, the version found and the one required, so
   a failure in the middle of a request is avoided. `req --version` and `req --help` still answer.
 
+### Changed
+
+- Keep the menu of `:e` at the top of the terminal: the screen is cleared at every turn of the menu, so it is easier to
+  read after each field you edit. After a wrong choice or an error the screen stays, so the message can be read.
+
 ## [0.7.1] - 2026-12-18
 
 ### Fixed
