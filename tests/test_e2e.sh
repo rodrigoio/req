@@ -656,6 +656,75 @@ test_usability_release() {
     cd "$ROOT" || return
 }
 
+# shellcheck disable=SC2016  # the fake editors and the bash -c scripts expand $1 when they run, not here
+test_config_release() {
+    echo "e2e: the version lock, config_manual, the clean edit screen and :flags, through the real binary"
+    command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
+    local work=$TMP/cfgrel state out status file bin=$TMP/oldbin ed=$TMP/cfgrel_ed.sh raw base stripped key n after
+    local clear=$'\033[H\033[2J'
+    mkdir -p "$work" "$bin" && cd "$work" || return
+    $REQ init >/dev/null 2>&1
+    state=$REQ_CONFIG_DIR/projects/cfgrel; file=$work/ping.get.json
+    printf '{"name":"ping","method":"GET","host":"http://127.0.0.1:9","uri":"/a","description":"keep me"}\n' >"$file"
+    printf 'restore_cursor=no\n' >"$state/config"
+
+    # 1. the version lock: an old jq and an old curl stop the menu and req run, and name them
+    printf '#!/bin/sh\necho "jq-1.5"\n' >"$bin/jq"; printf '#!/bin/sh\necho "curl 7.29.0 (x86_64-redhat-linux-gnu) libcurl/7.29.0"\n' >"$bin/curl"
+    chmod +x "$bin/jq" "$bin/curl"
+    out=$(PATH=$bin:$PATH guarded_menu "$(cmd q)"); status=$?
+    assert_eq "1" "$status" "the menu stops with an old jq and an old curl"
+    assert_contains "incompatible dependencies" "$out" "and says why"
+    assert_contains "jq: found 1.5, 1.6 or newer is required" "$out" "it names jq, its version and the one required"
+    assert_contains "curl: found 7.29.0, 7.61.0 or newer is required" "$out" "and curl"
+    out=$(PATH=$bin:$PATH $REQ run "$file" 2>&1); status=$?
+    assert_eq "1" "$status" "req run stops too"
+    assert_contains "jq: found 1.5" "$out" "with the same message"
+    out=$(PATH=$bin:$PATH $REQ --version 2>&1); assert_eq "0" "$?" "--version still answers"
+    out=$(PATH=$bin:$PATH $REQ --help 2>&1); assert_eq "0" "$?" "--help still answers"
+    assert_contains "usage: req" "$out" "with the usage"
+
+    # 2. config_manual=yes: :e opens the editor, a good edit is saved, a bad one is not
+    printf 'restore_cursor=no\nconfig_manual=yes\n' >"$state/config"
+    printf '#!/bin/sh\njq ".uri = \\"/by-editor\\"" "$1" >"$1.t" && mv "$1.t" "$1"\n' >"$ed"; chmod +x "$ed"
+    out=$(VISUAL=$ed guarded_menu "$(cmd e)" "$(cmd q)")
+    assert_contains "saved ping.get.json" "$out" ":e saves what the editor left"
+    assert_not_contains "Field to edit" "$out" "and the field menu is not shown"
+    assert_eq "/by-editor" "$(jq -r .uri "$file")" "the uri is the one of the editor"
+    assert_eq "keep me" "$(jq -r .description "$file")" "the other fields are kept"
+    printf '#!/bin/sh\njq ".name = \\"pong\\"" "$1" >"$1.t" && mv "$1.t" "$1"\n' >"$ed"
+    out=$(VISUAL=$ed guarded_menu "$(cmd e)" "$(cmd q)")
+    [[ -f $work/pong.get.json && ! -e $file ]]; assert_eq "0" "$?" "a new name in the editor renames the file"
+    file=$work/pong.get.json
+    printf '#!/bin/sh\necho "{ broken" >"$1"\n' >"$ed"
+    out=$(VISUAL=$ed guarded_menu "$(cmd e)" "q"$'\r' "$(cmd q)")
+    assert_contains "invalid JSON" "$out" "invalid JSON is reported"
+    assert_eq "pong" "$(jq -r .name "$file")" "and the request on disk is not touched"
+
+    # 3. config_manual=no: the field menu, and the screen is cleared at each of its turns
+    printf 'restore_cursor=no\n' >"$state/config"
+    base=$(PTY_RAW=1 guarded_menu "$(cmd q)")
+    raw=$(PTY_RAW=1 guarded_menu "$(cmd e)" "1"$'\r' "pang"$'\r' "q"$'\r' "$(cmd q)")
+    stripped=${base//"$clear"/}; base=$(( (${#base} - ${#stripped}) / ${#clear} ))
+    stripped=${raw//"$clear"/}; n=$(( (${#raw} - ${#stripped}) / ${#clear} ))
+    assert_eq "$(( base + 2 ))" "$n" "the edit menu clears the screen at its start and after a field, besides the start of req"
+    after=${raw##*"$clear"}
+    assert_contains "Editing pong.get.json" "$after" "the last clear is followed by the menu"
+    assert_contains "1) name         pang" "$after" "which shows the new name"
+    assert_eq "pong" "$(jq -r .name "$file")" "q dropped it: nothing was written"
+
+    # 4. :flags and req --help list every setting and every variable
+    out=$(guarded_menu "$(cmd flags)" "x" "$(cmd q)")
+    assert_contains "req flags" "$out" ":flags opens its screen"
+    for key in $(bash -c 'source "$1/lib/config.sh"; printf "%s\n" "${REQ_CONFIG_KEYS[@]}"' _ "$ROOT"); do
+        assert_contains "$key" "$out" ":flags lists $key"
+    done
+    assert_contains "REQ_CONNECT_TIMEOUT" "$out" "and the environment variables"
+    out=$($REQ --help 2>&1)
+    for key in $(bash -c 'source "$1/lib/config.sh"; printf "%s\n" "${REQ_CONFIG_KEYS[@]}"' _ "$ROOT"); do
+        assert_contains "$key" "$out" "req --help lists $key"
+    done
+}
+
 test_flow
 test_notifications
 test_usability
@@ -667,4 +736,5 @@ test_address
 test_headers
 test_start_clear
 test_usability_release
+test_config_release
 test_summary
