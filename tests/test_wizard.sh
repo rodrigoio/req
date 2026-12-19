@@ -6,6 +6,7 @@ source "$ROOT/tests/helpers.sh"
 source "$ROOT/lib/core.sh"
 source "$ROOT/lib/ui.sh"
 source "$ROOT/lib/store.sh"
+source "$ROOT/lib/config.sh"
 source "$ROOT/lib/wizard.sh"
 
 REQ_INPUT_FD=3
@@ -675,6 +676,90 @@ test_ask_host_uri() {
     IN='<EOF>'; run req_ask_uri ""; assert_eq "1" "$STATUS" "end of input cancels"
 }
 
+# shellcheck disable=SC2016  # the scripts of the fake editors expand $1 when they run, not here
+test_edit_manual() {
+    echo "wizard: :e with config_manual=yes (the editor)"
+    local ed=$TMP/ed f other n
+    fresh manual
+    req_request_write "$D" base GET http://x /a '{"description":"old","headers":{"A":"1"}}' >/dev/null
+    f=$D/base.get.json
+    REQ_CONFIG=([config_manual]=yes)
+
+    fake_editor "$ed" 'jq ".uri = \"/changed\"" "$1" >"$1.t" && mv "$1.t" "$1"'
+    VISUAL=$ed IN='<EOF>' run req_wizard_edit "$f"
+    assert_eq "0" "$STATUS" "an edit that is good is saved"
+    assert_contains "Saved $f" "$OUT" "and says where"
+    assert_eq "/changed" "$(jq -r .uri "$f")" "the uri changed"
+    assert_eq "old" "$(jq -r .description "$f")" "the rest of the request is kept"
+    assert_eq "1" "$(jq -r .headers.A "$f")" "headers too"
+    assert_eq "$f" "$REQ_LAST_FILE" "REQ_LAST_FILE is the file"
+    assert_eq "http://x" "$REQ_LAST_HOST" "REQ_LAST_HOST is its host"
+    assert_not_contains "Field to edit" "$OUT" "the field menu is not shown"
+
+    fake_editor "$ed" 'jq ".name = \"renamed\" | .method = \"post\"" "$1" >"$1.t" && mv "$1.t" "$1"'
+    VISUAL=$ed IN='<EOF>' run req_wizard_edit "$f"
+    assert_eq "0" "$STATUS" "a new name and method are saved"
+    [[ -f $D/renamed.post.json && ! -e $f ]]; assert_eq "0" "$?" "the file is renamed and the old one is gone"
+    assert_eq "renamed.post.json" "${REQ_LAST_FILE##*/}" "REQ_LAST_FILE follows the rename"
+    f=$D/renamed.post.json
+
+    req_request_write "$D" other GET http://o /o >/dev/null; other=$(<"$D/other.get.json"); before=$(<"$f")
+    fake_editor "$ed" 'jq ".name = \"other\" | .method = \"GET\"" "$1" >"$1.t" && mv "$1.t" "$1"'
+    VISUAL=$ed IN=$'q\n' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "a name that exists is refused, and q drops the edit"
+    assert_contains "other.get.json already exists" "$OUT" "the message says which file"
+    assert_eq "$other" "$(<"$D/other.get.json")" "the other request is untouched"
+    assert_eq "$before" "$(<"$f")" "and so is this one"
+
+    fake_editor "$ed" 'echo "{ \"name\": " >"$1"'
+    VISUAL=$ed IN=$'q\n' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "invalid JSON is not saved"
+    assert_contains "invalid JSON" "$OUT" "the message says so"
+    assert_contains "$f" "$OUT" "with the path of the request"
+    assert_contains "line" "$OUT" "and the place of the error"
+    assert_eq "$before" "$(<"$f")" "the request is untouched"
+
+    fake_editor "$ed" 'jq "del(.host)" "$1" >"$1.t" && mv "$1.t" "$1"'
+    VISUAL=$ed IN=$'q\n' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "a request without a host is not saved"
+    assert_contains "the host is required" "$OUT" "the message says what is missing"
+    assert_eq "$before" "$(<"$f")" "the request is untouched"
+
+    n=$TMP/pass; rm -f "$n"
+    fake_editor "$ed" 'if [ -e '"$n"' ]; then echo "{\"name\":\"renamed\",\"method\":\"POST\",\"host\":\"http://x\",\"uri\":\"/fixed\"}" >"$1"; else : >'"$n"'; echo "{ nope" >"$1"; fi'
+    VISUAL=$ed IN=$'\n' run req_wizard_edit "$f"
+    assert_eq "0" "$STATUS" "Enter opens the editor again on the same text, and a fix is saved"
+    assert_eq "/fixed" "$(jq -r .uri "$f")" "with the fix"
+    assert_eq "0" "$(find "$D" -name '.req.*' | wc -l | tr -d ' ')" "no temporary file stays in the directory"
+
+    before=$(<"$f")
+    fake_editor "$ed" 'true'
+    VISUAL=$ed IN='<EOF>' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "an edit with no change is not a save"
+    assert_contains "No changes." "$OUT" "and says so"
+
+    fake_editor "$ed" 'exit 3'
+    VISUAL=$ed IN='<EOF>' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "an editor that fails stops the edit"
+    assert_contains "the editor failed" "$OUT" "and says so"
+    assert_eq "$before" "$(<"$f")" "the request is as it was"
+
+    local nb=$TMP/no-editor-bin c
+    mkdir -p "$nb"
+    for c in dirname basename mktemp cp cmp jq rm cat mv; do ln -sf "$(command -v "$c")" "$nb/$c"; done
+    VISUAL='' EDITOR='' PATH=$nb IN='<EOF>' run req_wizard_edit "$f"
+    assert_eq "1" "$STATUS" "no editor at all stops the edit"
+    assert_contains "no editor found" "$OUT" "and says so"
+    assert_contains "config_manual" "$OUT" "and how to go back to the menu"
+
+    REQ_CONFIG=([config_manual]=no)
+    VISUAL=$ed IN=$'q\n' run req_wizard_edit "$f"
+    assert_contains "Field to edit" "$OUT" "with config_manual=no the field menu is what :e shows"
+    REQ_CONFIG=()
+    VISUAL=$ed IN=$'q\n' run req_wizard_edit "$f"
+    assert_contains "Field to edit" "$OUT" "and it is the default"
+}
+
 test_ask_name
 test_ask_host_uri
 test_pairs_and_presets
@@ -688,4 +773,5 @@ test_copy_dir
 test_copy_request
 test_remove_request
 test_remove_dir
+test_edit_manual
 test_summary

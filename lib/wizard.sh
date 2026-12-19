@@ -247,10 +247,56 @@ req_edit_show() {
                               else "JSON object, \(length) keys" end)"' <<<"$1"
 }
 
-# req_wizard_edit <file> - field menu for a request; changing the name or the method renames the file.
-# Status 0 after saving, 1 when cancelled.
+# req_wizard_edit_manual <file> - :e with config_manual=yes. The request is opened in the editor (req_edit_file: $VISUAL,
+# $EDITOR, vim or nano) as a copy in a scratch directory, under the file's own name, and the original is touched only when
+# the copy is good: name, method, host and uri are read from it, the rest is kept, and it is written as the field menu
+# writes it (req_request_write: the same validation), renamed when the name or the method changed, and refused when the
+# new name already exists. When it is not good the problems are shown (invalid JSON comes with the line) and the editor
+# opens again on the same text, or the edit is dropped with q. Status 0 when saved (REQ_LAST_FILE is the file), else 1.
+req_wizard_edit_manual() {
+    local file=$1 dir base scratch work json="" err name method host uri fields target newfile status
+    dir=$(dirname "$file"); base=$(basename "$file")
+    scratch=$(mktemp -d) || { req_err "cannot make a scratch directory"; return 1; }
+    work=$scratch/$base
+    cp -- "$file" "$work" || { rm -rf "$scratch"; req_err "cannot read $file"; return 1; }
+    while :; do
+        req_edit_file "$work" vim nano; status=$?
+        case $status in
+            2) rm -rf "$scratch"
+               req_err "no editor found (tried \$VISUAL, \$EDITOR, vim and nano): set \$EDITOR, or turn config_manual off"
+               return 1 ;;
+            1) rm -rf "$scratch"; req_err "the editor failed; $(req_abs_path "$file") is as it was"; return 1 ;;
+        esac
+        if cmp -s -- "$file" "$work"; then rm -rf "$scratch"; printf 'No changes.\n'; return 1; fi
+        if ! json=$(jq -c 'if type == "object" then . else error("the root must be a JSON object") end' "$work" 2>&1); then
+            err=${json//$'\n'/ }; err=${err#jq: error (at *): }
+            req_err "$(req_abs_path "$file"): invalid JSON: ${err//$work/the edit}"
+        else
+            name=$(jq -r '.name // ""' <<<"$json"); method=$(jq -r '.method // ""' <<<"$json")
+            host=$(jq -r '.host // ""' <<<"$json"); uri=$(jq -r '.uri // ""' <<<"$json")
+            fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
+            target=$dir/$(req_request_filename "$name" "$method")
+            if [[ $target != "$file" && -e $target ]]; then
+                req_err "$target already exists"
+            elif newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields"); then
+                [[ $newfile == "$file" ]] || rm -f "$file"
+                REQ_LAST_FILE=$newfile
+                REQ_LAST_HOST=$host
+                rm -rf "$scratch"
+                printf 'Saved %s\n' "$newfile"
+                return 0
+            fi
+        fi
+        req_prompt "Enter edits again, q drops the edit" "" || { rm -rf "$scratch"; req_cancelled; return 1; }
+        if [[ ${REQ_REPLY,,} == q ]]; then rm -rf "$scratch"; req_cancelled; return 1; fi
+    done
+}
+
+# req_wizard_edit <file> - field menu for a request; changing the name or the method renames the file. With
+# config_manual=yes it hands over to req_wizard_edit_manual (the editor). Status 0 after saving, 1 when cancelled.
 req_wizard_edit() {
     local file=$1 dir json name method host uri target fields newfile cur ask
+    if [[ $(req_config_get config_manual) == yes ]]; then req_wizard_edit_manual "$file"; return; fi
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
         req_err "cannot edit an invalid request, fix the file first: $(req_abs_path "$file")"; return 1; }

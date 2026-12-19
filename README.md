@@ -206,6 +206,9 @@ Settings are `key=value` lines in two files: `~/.req/projects/<id>/config` (or u
 | `log` | `no` | write the requests and responses to the project's `req.log` (see "Log") |
 | `max_redirects` | `10` | the most redirects a request with `follow_redirects` follows; one more fails (curl exit code 47) |
 | `log_request_limit` | `500` | lines kept in `req.log`: when it grows past this, the oldest lines are dropped (`0`: no limit) |
+| `config_manual` | `no` | `yes`: `:e` opens the request file in your editor (`$VISUAL`, `$EDITOR`, or vim or nano) instead of the field menu. See "Editing in your editor" below |
+
+**Editing in your editor.** With `config_manual=yes` (`:config config_manual=yes`, or `-g` for every project), `:e` opens a copy of the request in your editor. When you close it, `req` reads the name, the method, the host and the URI from it, keeps the other fields and writes the file as the field menu does, with the same checks. If you changed the name or the method the file is renamed, and it is refused when that name is taken. When something is wrong (invalid JSON comes with its line, a missing host, a name that exists) the problem is shown, Enter opens the editor again on the same text and `q` drops the edit; the request on disk is never changed by a bad edit. Without an editor `req` says so and keeps the file as it was.
 
 The position is saved per project in `~/.req/projects/<id>/cursor` when you leave (`:q`, end of input, Ctrl-C). If the directory or the item is gone when you come back, `req` falls back to the nearest existing directory or to the first item.
 
