@@ -24,7 +24,7 @@ REQ_NAV_ROOT=""         # the menu root: the workspace of the project (set only 
 REQ_CUR_DIR=""          # directory being shown ("" = project root)
 REQ_STACK_DIR=()        # navigation stack: previous directories and selections
 REQ_STACK_SEL=()
-REQ_VIEW=list           # list | detail | help | config | env
+REQ_VIEW=list           # list | detail | help | config | flags | env
 REQ_DETAIL_FILE=""
 REQ_DETAIL_VALID=0
 REQ_ENV_SEL=0           # selected row of the environment menu, an index of REQ_ENV_CHOICES
@@ -378,6 +378,20 @@ req_nav_build_config() {
     REQ_SCREEN_LINES+=("${c_dim}Change one with :config key=value (:config -g key=value for the global file)${c_reset}")
 }
 
+# req_nav_build_flags - the flags screen (:flags): the text of req_flags_text under a title, each line cut at the width of
+# the terminal; the two headings are dimmed.
+req_nav_build_flags() {
+    local cols line c_dim c_bold c_reset
+    cols=$(req_term_cols)
+    c_dim=$(req_color dim); c_bold=$(req_color bold); c_reset=$(req_color reset)
+    REQ_SCREEN_LINES=("${c_bold}req${c_reset} flags"); REQ_SCREEN_EXTRA=0
+    while IFS= read -r line; do
+        line=$(req_trunc "$line" $((cols - 1)))
+        if [[ $line == "  "* ]]; then REQ_SCREEN_LINES+=("$line")
+        else REQ_SCREEN_LINES+=("${c_dim}${line}${c_reset}"); fi
+    done < <(req_flags_text)
+}
+
 # req_nav_build_env - the environment menu (:env): the environments of REQ_ENV_CHOICES with the one in use
 # marked, and "+ new environment" as the last row; the selected row is highlighted like the list's and the
 # rows scroll in a window sized like the list's.
@@ -527,8 +541,8 @@ req_nav_handle() {
         req_cmd_key "$key"
         return 0
     fi
-    if [[ $REQ_VIEW == help || $REQ_VIEW == config ]]; then
-        REQ_VIEW=$REQ_HELP_BACK     # any key closes the help and the settings
+    if [[ $REQ_VIEW == help || $REQ_VIEW == config || $REQ_VIEW == flags ]]; then
+        REQ_VIEW=$REQ_HELP_BACK     # any key closes the help, the settings and the flags
         return 0
     fi
     if [[ $REQ_VIEW == env ]]; then
@@ -586,6 +600,7 @@ req_nav_run() {
                 detail) req_nav_build_detail ;;
                 help)   req_nav_build_help ;;
                 config) req_nav_build_config ;;
+                flags)  req_nav_build_flags ;;
                 env)    req_nav_build_env ;;
                 *)      req_nav_build_list ;;
             esac

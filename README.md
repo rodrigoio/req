@@ -55,6 +55,7 @@ req init                          # initialize a project in the current director
 req run path/to/login.post.json   # run one request and show the response and timing profile
 req log                           # follow the project's log (tail -F), from another terminal
 req --version
+req --help                          # the usage and every setting and environment variable, with its default
 ```
 
 The response is shown in the terminal (indented JSON; text and HTML as received). Nothing is written to disk unless you turn the log on (see "Log"). `req run` exits with 0 whenever an HTTP response arrives, whatever its status code, and with 1 when the request is invalid or nothing came back (the exit code for 4xx and 5xx answers is an open question, see TA.8 in `TASKS.md` (in the `req_context` repository)). Optional variables: `REQ_TIMEOUT` (default 60s) and `REQ_CONNECT_TIMEOUT` (default 10s).
@@ -108,6 +109,7 @@ Press `:` to type a command; Enter runs it, Esc (or Backspace on an empty line) 
 | `:config [-g] [key=value]` | without an argument, shows the settings: every known key with its effective value, its default and `project` when the project sets it. With `key=value` (for example `:config time_stats=no`) it checks the key and the value and writes them to the project's file; with `-g` (`:config -g time_stats=no`) it writes the global `~/.req/config` instead. An unknown key or a wrong value is explained and nothing is written |
 | `:e` | edit the selected request (or the one open on the details screen) through a field menu (1 name, 2 method, 3 host, 4 uri, 5 description, 6 headers, 7 query, 8 parameters, 9 raw data); the host and the uri are edited apart, each offering its current value, and saving keeps the host as the default of the next `:n`; changing the name or the method renames the file; the screen is cleared at every turn, so the menu is always at the top (after an error it stays, to be read). Option `9) raw data` opens the body in your editor (`$VISUAL`, `$EDITOR`, `vim`, `vi`, like git); without one it asks for a single line (`-` clears). JSON objects and lists are stored as native JSON; other text is stored as a string, and you are offered to edit it again first unless the request has a non-JSON `Content-Type` |
 | `:d` | duplicate the selected request under a new name and open the edit menu on the copy |
+| `:flags` | every setting and every environment variable `req` reads, with its type, its default and what it does (the same text as `req --help`); any key goes back. It explains, `:config` shows and changes the settings |
 | `:h` | help: lists every key and command (alias `:help`); any key goes back. A new command is added to the `REQ_HELP_ROWS` table in `lib/cmd.sh` |
 | `:q` | quit, without asking for confirmation |
 
@@ -134,7 +136,7 @@ lib/store.sh   request persistence and the .req project file
 lib/http.sh    curl command building, execution, display, timing profile and the pager view of the last response
 lib/nav.sh     interactive menu: list, details and keys
 lib/notification.sh  the bars at the top of the menu (persistent notifications and the warning)
-lib/cmd.sh     command mode (:n :nd :ed :cp :rm :e :d :env :vars :config :h :q) and its help table
+lib/cmd.sh     command mode (:n :nd :ed :cp :rm :e :d :env :vars :config :flags :h :q) and its help table
 lib/wizard.sh  prompts to create, edit, duplicate, rename, copy and remove requests and directories
 lib/log.sh     the project's log of the requests sent (`req.log`) and `req log`, which follows it
 lib/config.sh  settings (global `~/.req/config` and the project's `config`) and their table of keys

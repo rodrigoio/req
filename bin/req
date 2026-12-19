@@ -53,7 +53,7 @@ main() {
 
     case ${1-} in
         -v|--version) printf 'req %s\n' "$REQ_VERSION"; return 0 ;;
-        -h|--help)    req_usage; return 0 ;;
+        -h|--help)    req_usage; printf '\n'; req_flags_text; return 0 ;;
     esac
 
     req_check_bash

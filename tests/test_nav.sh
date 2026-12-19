@@ -997,7 +997,7 @@ test_help() {
     assert_contains ":nd [name]" "$out" "lists a command with its argument"
     assert_contains "any key  closes" "$out" "says that any key closes it"
     assert_not_contains "Press any key" "$out" "and has no footer line about it"
-    for row in ":n" ":nd" ":e" ":d" ":h" ":q"; do
+    for row in ":n" ":nd" ":e" ":d" ":flags" ":h" ":q"; do
         assert_contains "$row" "$out" "every command is listed: $row"
     done
     # The help is the only place that lists the keys: one row for each, and whole at 80 columns.
@@ -2152,7 +2152,39 @@ test_view_key
 test_dynamic_root
 test_command_rename_dir
 test_command_copy
+test_command_flags() {
+    echo "nav: :flags"
+    make_project
+    req_nav_init "$PROJ/.req"
+    local out key
+    type_keys : f l a g s enter
+    assert_eq "flags" "$REQ_VIEW" ":flags opens the flags screen"
+    assert_eq "list" "$REQ_HELP_BACK" "and remembers the view it came from"
+    REQ_NAV_DIRTY=1; COLUMNS=200 req_nav_build_flags; out=$(printf '%s\n' "${REQ_SCREEN_LINES[@]}")
+    assert_contains "req flags" "$out" "the screen has a title"
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        assert_contains "$key" "$out" "lists the setting $key"
+    done
+    assert_contains "edit a request in your editor" "$out" "with what it does"
+    assert_contains "REQ_CONNECT_TIMEOUT" "$out" "lists the environment variables"
+    assert_contains "Environment variables" "$out" "under their own heading"
+    COLUMNS=60 req_nav_build_flags; out=$(printf '%s\n' "${REQ_SCREEN_LINES[@]}")
+    key=0; while IFS= read -r line; do (( ${#line} > 60 )) && key=1; done < <(printf '%s\n' "${REQ_SCREEN_LINES[@]}" | sed -E $'s/\033\\[[0-9;]*m//g')
+    assert_eq "0" "$key" "at 60 columns no line is wider than the terminal"
+    req_nav_handle x
+    assert_eq "list" "$REQ_VIEW" "any key returns to the view it came from"
+    req_nav_handle enter
+    for i in "${!REQ_ITEM_LABEL[@]}"; do [[ ${REQ_ITEM_LABEL[i]} == list-users ]] && REQ_SEL=$i; done
+    req_nav_handle enter
+    assert_eq "detail" "$REQ_VIEW" "on the details"
+    type_keys : f l a g s enter
+    assert_eq "flags" "$REQ_VIEW" ":flags works there too"
+    req_nav_handle x
+    assert_eq "detail" "$REQ_VIEW" "and goes back to the details"
+}
+
 test_command_config
+test_command_flags
 test_command_env
 test_env_menu
 test_env_new

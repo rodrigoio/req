@@ -140,10 +140,34 @@ test_config_manual() {
     rm -f "$lf"; cfg ""; REQ_PROJECT_ID=""
 }
 
+test_flags_text() {
+    echo "config: the text of the flags"
+    local out key row name
+    out=$(req_flags_text)
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        assert_contains "$key" "$out" "lists the setting $key"
+        assert_contains "${REQ_CONFIG_DESC[$key]}" "$out" "with what $key does"
+    done
+    for row in "${REQ_FLAG_VARS[@]}"; do
+        name=${row%%|*}
+        assert_contains "  $name " "$out" "lists the variable $name"
+    done
+    assert_contains "yes|no  default no " "$out" "a setting has its type and its default"
+    assert_contains "Settings (" "$out" "the settings have a heading"
+    assert_contains "Environment variables" "$out" "and so do the variables"
+    assert_not_contains $'\033' "$out" "plain text, no colors"
+    out=$(NO_COLOR=1 bash "$ROOT/bin/req" --help 2>&1); local status=$?
+    assert_eq "0" "$status" "req --help succeeds"
+    assert_contains "usage: req" "$out" "it shows the usage"
+    assert_contains "REQ_TIMEOUT" "$out" "and the flags"
+    assert_contains "max_redirects" "$out" "the settings too"
+}
+
 test_table
 test_load
 test_problems
 test_int_file
 test_local
 test_config_manual
+test_flags_text
 test_summary

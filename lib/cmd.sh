@@ -37,12 +37,20 @@ REQ_HELP_ROWS=(
     ":log [yes|no]|switch the log of requests and responses in this session (setting: log)"
     ":v [yes|no]|switch the verbose mode (>> sent, << received) in this session (REQ_VERBOSE)"
     ":config [-g] [key=value]|show the settings, or change one (this project's; -g: global ~/.req/config)"
+    ":flags|every setting and environment variable, with what it does"
     ":h|this help (alias :help)"
     ":q|quit (alias :quit)"
     "Outside the menu"
     "req log|follow the project's log from another terminal (tail -F)"
+    "req --help|usage and every setting and environment variable"
 )
 REQ_HELP_BACK=list      # view to return to when the help screen closes
+
+# req_nav_flags - opens the flags screen (:flags); any key goes back to the view it came from, like the help.
+req_nav_flags() {
+    REQ_HELP_BACK=$REQ_VIEW
+    REQ_VIEW=flags
+}
 
 # req_nav_help - opens the help screen (the key h and the command :h); any key goes back to the view it came from.
 req_nav_help() {
@@ -94,6 +102,7 @@ req_cmd_run() {
         env)          req_cmd_env "$arg" ;;
         var|vars)     req_cmd_vars "$arg" ;;
         config)       req_cmd_config "$arg" ;;
+        flags)        req_nav_flags ;;
         log)          req_cmd_log "$arg" ;;
         v|verbose)    req_cmd_verbose "$arg" ;;
         h|help)       req_nav_help ;;
