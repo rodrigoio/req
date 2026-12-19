@@ -676,6 +676,32 @@ test_ask_host_uri() {
     IN='<EOF>'; run req_ask_uri ""; assert_eq "1" "$STATUS" "end of input cancels"
 }
 
+# shellcheck disable=SC2016  # the script given to bash -c expands $1 and $2 there, not here
+test_edit_clear() {
+    echo "wizard: the edit menu clears the screen at every turn"
+    command -v python3 >/dev/null 2>&1 || { echo "  skip python3 unavailable"; return; }
+    local raw stripped clear=$'\033[H\033[2J' after n
+    fresh clear
+    req_request_write "$D" base GET http://x /a >/dev/null
+    # a terminal is needed to see the clearing: tests/pty_run.py types the answers in a pseudo-terminal
+    raw=$(PTY_RAW=1 timeout 60 python3 -I "$ROOT/tests/pty_run.py" $'1\r' $'renamed\r' $'x\r' $'q\r' -- bash -c '
+        for f in core ui store config wizard; do source "$1/lib/$f.sh"; done
+        req_wizard_edit "$2"' _ "$ROOT" "$D/base.get.json" 2>&1)
+    stripped=${raw//"$clear"/}
+    n=$(( (${#raw} - ${#stripped}) / ${#clear} ))
+    assert_eq "2" "$n" "the screen is cleared at the start and after a field was answered, not after q"
+    assert_contains "Editing base.get.json" "$raw" "the menu was drawn"
+    after=${raw##*"$clear"}
+    assert_contains "Editing base.get.json" "$after" "the last clear is followed by the menu again"
+    assert_contains "3) host" "$after" "with its fields"
+    assert_contains "choose 1-9, s or q" "$raw" "a wrong choice is explained"
+    assert_contains "choose 1-9, s or q" "$after" "and the message is not cleared away before it is read"
+    assert_eq "base" "$(jq -r .name "$D/base.get.json")" "the request on disk was not changed by a cancelled edit"
+    local out
+    out=$(printf 'q\n' | req_wizard_edit "$D/base.get.json" 2>&1)
+    assert_not_contains $'\033' "$out" "outside a terminal nothing is printed to clear"
+}
+
 # shellcheck disable=SC2016  # the scripts of the fake editors expand $1 when they run, not here
 test_edit_manual() {
     echo "wizard: :e with config_manual=yes (the editor)"
@@ -774,4 +800,5 @@ test_copy_request
 test_remove_request
 test_remove_dir
 test_edit_manual
+test_edit_clear
 test_summary

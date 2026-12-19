@@ -247,6 +247,13 @@ req_edit_show() {
                               else "JSON object, \(length) keys" end)"' <<<"$1"
 }
 
+# req_wizard_clear - clears the visible screen (the scrollback is kept) and puts the cursor at the top, so the menu of the
+# edit starts at the top of the terminal at every turn. Nothing is printed outside a terminal.
+req_wizard_clear() {
+    [[ -t 1 ]] && printf '\033[H\033[2J'
+    return 0
+}
+
 # req_wizard_edit_manual <file> - :e with config_manual=yes. The request is opened in the editor (req_edit_file: $VISUAL,
 # $EDITOR, vim or nano) as a copy in a scratch directory, under the file's own name, and the original is touched only when
 # the copy is good: name, method, host and uri are read from it, the rest is kept, and it is written as the field menu
@@ -295,7 +302,7 @@ req_wizard_edit_manual() {
 # req_wizard_edit <file> - field menu for a request; changing the name or the method renames the file. With
 # config_manual=yes it hands over to req_wizard_edit_manual (the editor). Status 0 after saving, 1 when cancelled.
 req_wizard_edit() {
-    local file=$1 dir json name method host uri target fields newfile cur ask
+    local file=$1 dir json name method host uri target fields newfile cur ask clear=1
     if [[ $(req_config_get config_manual) == yes ]]; then req_wizard_edit_manual "$file"; return; fi
     dir=$(dirname "$file")
     req_request_check "$file" 2>/dev/null || {
@@ -307,6 +314,10 @@ req_wizard_edit() {
     fi
 
     while :; do
+        # Every turn starts on a clean screen, so the menu is at the top; after an error the screen stays, or the
+        # message would be gone before it is read.
+        (( clear )) && req_wizard_clear
+        clear=1
         printf 'Editing %s\n' "${file##*/}"
         req_edit_show "$json"
         req_prompt "Field to edit (1-9), s to save, q to cancel" "" || { req_cancelled; return 1; }
@@ -349,17 +360,18 @@ req_wizard_edit() {
                 target=$dir/$(req_request_filename "$name" "$method")
                 if [[ $target != "$file" && -e $target ]]; then
                     req_err "$target already exists"
+                    clear=0
                     continue
                 fi
                 fields=$(jq -c 'del(.name, .method, .host, .uri)' <<<"$json")
-                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || continue
+                newfile=$(req_request_write "$dir" "$name" "$method" "$host" "$uri" "$fields") || { clear=0; continue; }
                 [[ $newfile == "$file" ]] || rm -f "$file"
                 REQ_LAST_FILE=$newfile
                 REQ_LAST_HOST=$host
                 printf 'Saved %s\n' "$newfile"
                 return 0 ;;
             q|quit|cancel) req_cancelled; return 1 ;;
-            *) req_err "choose 1-9, s or q" ;;
+            *) req_err "choose 1-9, s or q"; clear=0 ;;
         esac
     done
 }
