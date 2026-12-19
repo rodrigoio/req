@@ -5,6 +5,11 @@
 REQ_REQUIRED_BASH_MAJOR=4
 REQ_REQUIRED_CMDS=(curl jq)
 
+# The version lock: the oldest version of each dependency with which req was tested (the table of the minimums). It is the
+# only place that says it; the check that stops req is made from it.
+# shellcheck disable=SC2034  # read by the check of the versions
+declare -gA REQ_MIN_VERSION=([bash]=4.4 [curl]=7.61.0 [jq]=1.6)
+
 req_err() {
     printf 'req: error: %s\n' "$*" >&2
 }
@@ -54,6 +59,43 @@ req_missing_deps() {
     for cmd in "${REQ_REQUIRED_CMDS[@]}"; do
         command -v "$cmd" >/dev/null 2>&1 || printf '%s\n' "$cmd"
     done
+}
+
+# req_version_number <text> - the first dotted number of a text, printed with no newline ("jq-1.6-159-gcff5336" is 1.6,
+# "curl 7.61.1 (x86_64-redhat-linux-gnu) libcurl/7.61.1" is 7.61.1, "5.2.15(1)-release" is 5.2.15). Status 1 and nothing
+# printed when the text has no number. No subshell and no external command.
+req_version_number() {
+    [[ $1 =~ ([0-9]+(\.[0-9]+)*) ]] || return 1
+    printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# req_version_ge <found> <minimum> - status 0 when the version found is the minimum or newer. The parts are compared as
+# numbers, one by one (1.10 is newer than 1.9), and a part that is missing counts as 0 (7.61 is 7.61.0).
+req_version_ge() {
+    local -a have want
+    local i n x y
+    IFS=. read -ra have <<<"$1"
+    IFS=. read -ra want <<<"$2"
+    n=${#have[@]}
+    (( ${#want[@]} > n )) && n=${#want[@]}
+    for (( i = 0; i < n; i++ )); do
+        x=$((10#${have[i]:-0})); y=$((10#${want[i]:-0}))
+        (( x > y )) && return 0
+        (( x < y )) && return 1
+    done
+    return 0
+}
+
+# req_dep_version <bash|curl|jq> - the version of a dependency, from what it says about itself (bash: BASH_VERSION; curl
+# and jq: their --version). Status 1 and nothing printed when it cannot be read.
+req_dep_version() {
+    local out
+    case $1 in
+        bash) req_version_number "$BASH_VERSION" ;;
+        curl) out=$(curl --version 2>/dev/null); req_version_number "${out%%$'\n'*}" ;;
+        jq)   out=$(jq --version 2>/dev/null); req_version_number "$out" ;;
+        *)    return 1 ;;
+    esac
 }
 
 # req_check_deps - dies naming the missing dependencies (in orange), never with install commands.
