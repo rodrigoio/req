@@ -36,6 +36,21 @@ declare -gA REQ_CONFIG_DESC=(
     [config_manual]="edit a request in your editor (\$VISUAL, \$EDITOR) with :e, instead of the field menu"
 )
 
+# The environment variables req reads, "NAME|default|description", in listing order. With the settings above they are
+# what :flags and req --help list, so a new setting or variable is written here or in the tables above and nowhere else.
+# shellcheck disable=SC2034  # read by req_flags_text
+REQ_FLAG_VARS=(
+    "REQ_ENV|default|the environment in use, whose vars file fills \${key} (:env changes it for the session)"
+    "REQ_CONFIG_DIR|~/.req|the central directory: the global config, the projects and their environments"
+    "REQ_TIMEOUT|60|seconds a request may take when it has no timeout of its own"
+    "REQ_CONNECT_TIMEOUT|10|seconds allowed to connect"
+    "REQ_VERBOSE|0|1 shows each request sent (>>) and response received (<<); :v switches it"
+    "VISUAL|-|the editor of :vars, of the raw data and, with config_manual=yes, of :e (it wins over EDITOR)"
+    "EDITOR|-|the editor when VISUAL is not set; without both, vim or nano"
+    "PAGER|less|the pager of the response view (v)"
+    "NO_COLOR|-|any value turns the colors off"
+)
+
 declare -gA REQ_CONFIG=()       # values of the loaded files (key -> value)
 declare -gA REQ_CONFIG_LOCAL=() # keys whose value comes from the project's file
 
@@ -124,4 +139,29 @@ req_config_load_file() {
 req_config_get() {
     req_config_known "$1" || return 1
     printf '%s\n' "${REQ_CONFIG[$1]-${REQ_CONFIG_DEFAULT[$1]}}"
+}
+
+# req_flags_text - the text of :flags and of req --help, plain lines: every setting (type, default and what it does)
+# and every environment variable. It reads only the tables, never a file, so it works before the settings are loaded.
+req_flags_text() {
+    local key w=0 dw=0 kind row name def desc
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        (( ${#key} > w )) && w=${#key}
+        (( ${#REQ_CONFIG_DEFAULT[$key]} > dw )) && dw=${#REQ_CONFIG_DEFAULT[$key]}
+    done
+    for row in "${REQ_FLAG_VARS[@]}"; do
+        name=${row%%|*}; def=${row#*|}; def=${def%%|*}
+        (( ${#name} > w )) && w=${#name}
+        (( ${#def} > dw )) && dw=${#def}
+    done
+    printf 'Settings (:config, or key=value in ~/.req/config and in the project'"'"'s config)\n'
+    for key in "${REQ_CONFIG_KEYS[@]}"; do
+        case ${REQ_CONFIG_TYPE[$key]} in bool) kind="yes|no" ;; *) kind="number" ;; esac
+        printf '  %-*s  %-6s  default %-*s  %s\n' "$w" "$key" "$kind" "$dw" "${REQ_CONFIG_DEFAULT[$key]}" "${REQ_CONFIG_DESC[$key]}"
+    done
+    printf 'Environment variables\n'
+    for row in "${REQ_FLAG_VARS[@]}"; do
+        name=${row%%|*}; row=${row#*|}; def=${row%%|*}; desc=${row#*|}
+        printf '  %-*s  %-6s  default %-*s  %s\n' "$w" "$name" "" "$dw" "$def" "$desc"
+    done
 }

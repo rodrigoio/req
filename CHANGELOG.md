@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit a request in your own editor: with the new setting `config_manual=yes` (`no` by default), `:e` opens the request
   in `$VISUAL`, `$EDITOR`, or vim or nano, and saves it, renaming the file when the name or the method changed, only if
   it is valid, with the same checks as the field menu. A bad edit shows the problem, and Enter opens the editor again.
+- List every setting and environment variable with its default and what it does: `:flags` in the menu and `req --help`
+  in the terminal, from the same table as `:config`, so a new one cannot be left out. `:h` points to it.
 - Stop at start, with a message, when `bash`, `curl` or `jq` is older than the versions `req` is tested with (bash 4.4,
   curl 7.61 and jq 1.6, those of RHEL 8): the message names each dependency, the version found and the one required, so
   a failure in the middle of a request is avoided. `req --version` and `req --help` still answer.
