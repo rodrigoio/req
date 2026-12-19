@@ -106,6 +106,23 @@ req_check_deps() {
     req_die "missing dependencies: $(req_color orange)${missing//$'\n'/ }$(req_color reset)"
 }
 
+# req_check_versions - the version lock: dies when bash, curl or jq is older than its minimum (REQ_MIN_VERSION), naming each
+# one with the version found and the version required (the names in orange), never with install commands. A version that
+# cannot be read does not stop req: the tool is there, only what it says about itself is unusual. Run after
+# req_check_deps, so a missing dependency is reported there.
+req_check_versions() {
+    local dep found min lines=""
+    for dep in bash "${REQ_REQUIRED_CMDS[@]}"; do
+        min=${REQ_MIN_VERSION[$dep]-}
+        [[ -n $min ]] || continue
+        found=$(req_dep_version "$dep") || continue
+        req_version_ge "$found" "$min" && continue
+        lines+=$'\n'"  $(req_color orange)$dep$(req_color reset): found $found, $min or newer is required"
+    done
+    [[ -z $lines ]] && return 0
+    req_die "incompatible dependencies, req does not run with them (the oldest versions it is tested with):$lines"
+}
+
 # req_editor [candidate...] - the external editor command, like git: $VISUAL, then $EDITOR, then the first
 # candidate found in PATH (vim, then vi, when none is given). Status 1 when none. $VISUAL and $EDITOR may
 # carry arguments ("code -w") and are not checked for existence.

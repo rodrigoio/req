@@ -169,6 +169,38 @@ test_versions() {
     assert_eq "3" "$ok" "the table has a minimum for bash, curl and jq"
 }
 
+test_check_versions() {
+    echo "core: the version lock"
+    local bin=$TMP/lockbin out status real_path=$PATH
+    out=$(req_check_versions 2>&1); status=$?
+    assert_eq "0" "$status" "the dependencies of this machine meet the minimums"
+    fake_tool "$bin" curl "curl 7.29.0 (x86_64-redhat-linux-gnu) libcurl/7.29.0"
+    fake_tool "$bin" jq "jq-1.5"
+    out=$(PATH=$bin:$real_path req_check_versions 2>&1); status=$?
+    assert_eq "1" "$status" "an old curl and an old jq stop req"
+    assert_contains "req: error: incompatible dependencies" "$out" "the message says what happened"
+    assert_contains "curl: found 7.29.0, ${REQ_MIN_VERSION[curl]} or newer is required" "$out" "it names curl, its version and the required one"
+    assert_contains "jq: found 1.5, ${REQ_MIN_VERSION[jq]} or newer is required" "$out" "it names jq too, all in one message"
+    assert_not_contains "bash:" "$out" "bash meets the minimum and is not listed"
+    assert_not_contains "install" "$out" "no install command"
+    out=$(REQ_MIN_VERSION=([bash]=99.0 [curl]=7.0 [jq]=1.0); req_check_versions 2>&1)
+    assert_contains "bash: found ${BASH_VERSION%%[!0-9.]*}, 99.0 or newer is required" "$out" "bash is checked too"
+    REQ_COLORS=1
+    out=$(PATH=$bin:$real_path req_check_versions 2>&1)
+    REQ_COLORS=0
+    assert_contains $'\033[38;5;208mjq\033[0m: found 1.5' "$out" "the names are orange"
+    fake_tool "$bin" jq "something with no number"
+    out=$(PATH=$bin:$real_path REQ_MIN_VERSION=([bash]=4.0 [curl]=7.0 [jq]=1.6); req_check_versions 2>&1); status=$?
+    assert_eq "0" "$status" "a version that cannot be read does not stop req"
+    fake_tool "$bin" jq "jq-1.5"
+    out=$(PATH=$bin:$real_path bash "$ROOT/bin/req" run nothing.get.json 2>&1); status=$?
+    assert_eq "1" "$status" "the real binary stops, req run included"
+    assert_contains "jq: found 1.5" "$out" "and says why"
+    out=$(PATH=$bin:$real_path bash "$ROOT/bin/req" --version 2>&1); status=$?
+    assert_eq "0" "$status" "--version still answers"
+    assert_contains "req " "$out" "with the version of req"
+}
+
 test_logo() {
     echo "ui: the logo"
     local old=$REQ_COLORS
@@ -256,6 +288,7 @@ test_editor
 test_editor_for_a_file
 test_bash_check
 test_versions
+test_check_versions
 test_colors
 test_logo
 test_confirm

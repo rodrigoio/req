@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Stop at start, with a message, when `bash`, `curl` or `jq` is older than the versions `req` is tested with (bash 4.4,
+  curl 7.61 and jq 1.6, those of RHEL 8): the message names each dependency, the version found and the one required, so
+  a failure in the middle of a request is avoided. `req --version` and `req --help` still answer.
+
 ## [0.7.1] - 2026-12-18
 
 ### Fixed
