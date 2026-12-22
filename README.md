@@ -6,6 +6,12 @@ The interactive request tool for your terminal. A bash + curl utility to registe
 
 > The roadmap lives in `TASKS.md` (in the `req_context` repository); architecture, gotchas and the points to validate with users are in `DEVELOPMENT.md` (in the `req_context` repository).
 
+![Browsing the requests of a project in the req menu](img/screens/04-inside-directory.png)
+
+![A POST request fired from the menu: status, JSON response and timing profile](img/screens/08-post-response.png)
+
+New to `req`? Follow the [step-by-step walkthrough](docs/walkthrough.md), with a screenshot of every screen and feature.
+
 ## Requirements
 
 Runtime: bash 4.4+, curl 7.61+ and jq 1.6+ (the oldest versions `req` is tested with, those of RHEL 8). With an older one `req` stops at start, names each dependency with the version it found and the one it needs, and runs nothing; `req --version` and `req --help` still answer. Optional: a pager (`less`, or whatever `$PAGER` names) for the response view (`v`), which just warns when there is none; `req log` uses `tail`, which every GNU system has.
@@ -142,6 +148,7 @@ lib/log.sh     the project's log of the requests sent (`req.log`) and `req log`,
 lib/config.sh  settings (global `~/.req/config` and the project's `config`) and their table of keys
 lib/env.sh     environments and variables (loading `vars` and `env/<env>/vars`)
 lib/home.sh    the central directory in ~/.req: `key=value` files, projects and the current-project pointer
+docs/          user documentation: walkthrough.md, a step-by-step guide with screenshots (img/screens/)
 tests/         plain bash tests (no dependencies; see Requirements)
 Makefile       test, lint, build, install and uninstall
 ```
